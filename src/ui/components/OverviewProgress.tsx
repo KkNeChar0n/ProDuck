@@ -48,12 +48,19 @@ export function OverviewProgress({
       </div>
       <p>
         当前阶段：
+        {run.state === "paused" && run.phase !== "generating"
+          ? "已暂停 · "
+          : ""}
         {
           {
             collecting: "浏览页面",
             summarizing: "整理模块理解",
             generating: "绘制原型",
-            ready: "可体验原型 / 补充资料",
+            ready: run.prototypeError
+              ? "原型未完成，可重试"
+              : run.prototypeVersionId
+                ? "可体验原型 / 补充资料"
+                : "已有页面资料",
           }[run.phase ?? (run.state === "running" ? "collecting" : "ready")]
         }
       </p>

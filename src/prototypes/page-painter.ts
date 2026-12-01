@@ -1,3 +1,4 @@
+import { abortable } from "../agent/abortable.js";
 import {
   planPageBaseline,
   pagePatchPrompt,
@@ -180,6 +181,7 @@ export type PaintModel = (
   signal: AbortSignal,
   capture: Capture,
   scope: string,
+  onProgress?: (characters: number) => void,
 ) => Promise<string>;
 export class PagePainter {
   constructor(
@@ -286,7 +288,25 @@ export class PagePainter {
           if (prompt.length > 40000)
             throw new Error("区域输入超过预算，请重新拆分");
           const response = await retryDiscovery(
-            () => this.model(prompt, signal, capture, scope),
+            () => {
+              part.requestedAt = new Date().toISOString();
+              part.lastOutputAt = undefined;
+              part.characters = 0;
+              save();
+              let savedAt = 0;
+              return abortable(
+                this.model(prompt, signal, capture, scope, (characters) => {
+                  if (signal.aborted) return;
+                  part.characters = characters;
+                  part.lastOutputAt = new Date().toISOString();
+                  if (Date.now() - savedAt > 1000) {
+                    savedAt = Date.now();
+                    save();
+                  }
+                }),
+                signal,
+              );
+            },
             signal,
             (attempt, error) => {
               part.error = `自动重试 ${attempt}/3：${error}`;
@@ -310,7 +330,11 @@ export class PagePainter {
           save();
         } catch (e) {
           part.state = "failed";
-          part.error = e instanceof Error ? e.message : "区域绘制失败";
+          part.error = signal.aborted
+            ? "已停止，完成内容保留，可重试此页"
+            : e instanceof Error
+              ? e.message
+              : "区域绘制失败";
           if (
             task.layout?.version !== 2 &&
             !signal.aborted &&
@@ -403,15 +427,18 @@ export class PagePainter {
           save();
           const response = await retryDiscovery(
             () =>
-              this.model(
-                pagePatchPrompt(
-                  input,
+              abortable(
+                this.model(
+                  pagePatchPrompt(
+                    input,
+                    capture,
+                    `自动视觉核对发现首屏布局偏移，请只修复这些偏移，保留已有交互：${task!.visualReview!.layoutIssues!.join("；")}`,
+                  ),
+                  signal,
                   capture,
-                  `自动视觉核对发现首屏布局偏移，请只修复这些偏移，保留已有交互：${task!.visualReview!.layoutIssues!.join("；")}`,
+                  scope,
                 ),
                 signal,
-                capture,
-                scope,
               ),
             signal,
             (attempt, error) => {
@@ -486,7 +513,12 @@ export class PagePainter {
       return version.id;
     } catch (e) {
       task.state = "failed";
-      task.error = e instanceof Error ? e.message : "页面绘制失败";
+      task.paintPhase = undefined;
+      task.error = signal.aborted
+        ? "已停止，完成内容保留，可重试此页"
+        : e instanceof Error
+          ? e.message
+          : "页面绘制失败";
       save();
       throw e;
     }

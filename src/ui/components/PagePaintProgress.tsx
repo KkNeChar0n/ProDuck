@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { DiscoveryRun } from "../../contracts/discovery";
+import type { DiscoveryRun, DiscoveryState } from "../../contracts/discovery";
 import { desktop, errorText } from "../bridge";
 import { latestDescendant } from "../../prototypes/lineage";
 export function PagePaintProgress({
@@ -12,6 +12,8 @@ export function PagePaintProgress({
   onStatus?: (text: string) => void;
 }) {
   const [run, setRun] = useState<DiscoveryRun | null>(null),
+    [activity, setActivity] = useState<DiscoveryState["activity"]>(null),
+    [stopping, setStopping] = useState(false),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -22,7 +24,10 @@ export function PagePaintProgress({
       loading = true;
       try {
         const s = await desktop().discovery.state(projectId);
-        if (alive) setRun(s.run);
+        if (alive) {
+          setRun(s.run);
+          setActivity(s.activity);
+        }
       } catch (e) {
         if (alive) setError(errorText(e));
       } finally {
@@ -56,6 +61,33 @@ export function PagePaintProgress({
       <p className="muted">
         保留页面底稿与原有风格，再补模拟交互。复杂页面最多拆为四个完整区域；生成后请打开视觉对照核对。
       </p>
+      {(activity || run.state === "running" || run.phase === "generating") && (
+        <div role="status">
+          <p>
+            {activity?.stopping
+              ? "正在停止：不会开始后续页面，已有成果保留。"
+              : "当前任务正在执行。等待模型响应期间也可以停止；失败页面不会自动反复重跑。"}
+          </p>
+          <button
+            disabled={stopping || activity?.stopping}
+            onClick={async () => {
+              setStopping(true);
+              try {
+                await desktop().discovery.cancel(projectId);
+                const next = await desktop().discovery.state(projectId);
+                setRun(next.run);
+                setActivity(next.activity);
+              } catch (e) {
+                setError(errorText(e));
+              } finally {
+                setStopping(false);
+              }
+            }}
+          >
+            {stopping || activity?.stopping ? "正在停止…" : "停止当前任务"}
+          </button>
+        </div>
+      )}
       {error && <p role="alert">{error}</p>}
       <div className="page-paint-list">
         {tasks.map((task) => (
@@ -83,6 +115,19 @@ export function PagePaintProgress({
               {task.parts.filter((p) => p.state === "done").length}/
               {task.parts.length}
             </small>
+            {task.parts
+              .filter((p) => p.state === "running")
+              .map((p) => (
+                <p className="muted" key={p.id}>
+                  {p.requestedAt
+                    ? `本次请求已等待 ${Math.max(0, Math.floor((Date.now() - Date.parse(p.requestedAt)) / 1000))} 秒`
+                    : "等待模型响应"}
+                  {p.characters
+                    ? ` · 已收到 ${p.characters} 字符${p.lastOutputAt ? ` · 最近输出 ${Math.max(0, Math.floor((Date.now() - Date.parse(p.lastOutputAt)) / 1000))} 秒前` : ""}`
+                    : " · 尚未收到正文，模型可能仍在推理；可随时停止"}
+                  {p.error ? ` · ${p.error}` : ""}
+                </p>
+              ))}
             {task.error && <p role="alert">{task.error}</p>}
             {task.visualReview && (
               <p className="muted">
@@ -121,7 +166,10 @@ export function PagePaintProgress({
             {task.versionId && (
               <button
                 disabled={
-                  busy || run.state === "running" || run.phase === "generating"
+                  busy ||
+                  !!activity ||
+                  run.state === "running" ||
+                  run.phase === "generating"
                 }
                 onClick={() => {
                   setBusy(true);
@@ -148,7 +196,10 @@ export function PagePaintProgress({
             {task.state === "failed" && (
               <button
                 disabled={
-                  busy || run.state === "running" || run.phase === "generating"
+                  busy ||
+                  !!activity ||
+                  run.state === "running" ||
+                  run.phase === "generating"
                 }
                 onClick={() => {
                   setBusy(true);

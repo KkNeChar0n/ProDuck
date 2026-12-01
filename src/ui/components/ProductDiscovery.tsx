@@ -42,6 +42,7 @@ export function ProductDiscovery({
   const [selected, setSelected] = useState(""),
     [markdown, setMarkdown] = useState("");
   const [busy, setBusy] = useState(false),
+    [stopping, setStopping] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
   const refresh = async () => {
@@ -65,15 +66,12 @@ export function ProductDiscovery({
       }
     };
     void poll();
-    const timer =
-      state.run?.state === "running" || state.run?.phase === "generating"
-        ? setInterval(() => void poll(), 1200)
-        : undefined;
+    const timer = setInterval(() => void poll(), 1200);
     return () => {
       alive = false;
       clearInterval(timer);
     };
-  }, [projectId, state.run?.state, state.run?.phase]);
+  }, [projectId]);
   useEffect(() => {
     if (state.reports.length && !selected)
       setSelected(state.run?.reportId ?? state.reports[0].id);
@@ -86,7 +84,9 @@ export function ProductDiscovery({
     setMarkdown(report?.markdown ?? "");
   }, [report?.id]);
   const running =
-      state.run?.state === "running" || state.run?.phase === "generating",
+      !!state.activity ||
+      state.run?.state === "running" ||
+      state.run?.phase === "generating",
     dirty = !!report && markdown !== report.markdown;
   async function act(action: () => Promise<unknown>) {
     setBusy(true);
@@ -176,12 +176,22 @@ export function ProductDiscovery({
         </button>
         {running && (
           <button
-            disabled={busy}
-            onClick={() =>
-              void act(() => desktop().discovery.cancel(projectId))
-            }
+            disabled={stopping || state.activity?.stopping}
+            onClick={async () => {
+              setStopping(true);
+              try {
+                await desktop().discovery.cancel(projectId);
+                await refresh();
+              } catch (e) {
+                setError(errorText(e));
+              } finally {
+                setStopping(false);
+              }
+            }}
           >
-            暂停自动体验
+            {stopping || state.activity?.stopping
+              ? "正在停止，保留已有成果…"
+              : "停止当前任务"}
           </button>
         )}
       </div>
@@ -202,7 +212,11 @@ export function ProductDiscovery({
         <section className="notice">
           {state.run.prototypeError && (
             <div className="error" role="alert">
-              <strong>原型生成失败</strong>
+              <strong>
+                {running
+                  ? "部分页面此前失败；当前任务仍在运行"
+                  : "原型生成已停止或失败"}
+              </strong>
               <p>原因：{state.run.prototypeError}</p>
               <button
                 disabled={busy || running}
@@ -298,7 +312,7 @@ export function ProductDiscovery({
           {state.run.state === "paused" && (
             <div className="discovery-actions">
               <button
-                disabled={busy || !state.run.captureIds.length}
+                disabled={busy || running || !state.run.captureIds.length}
                 onClick={() =>
                   void act(() =>
                     desktop().discovery.summarize(projectId, state.run!.id),

@@ -272,3 +272,22 @@ test("manual reference screenshots are serialized for both model providers in or
     }
   }
 });
+
+test("stalled SSE can be cancelled even when transport does not observe signal", async () => {
+  const controller = new AbortController();
+  const response = new Response(
+    new ReadableStream({
+      cancel() {
+        return new Promise(() => {});
+      },
+    }),
+  );
+  const iterator = streamModel(
+    { ...input, signal: controller.signal },
+    transport(response),
+  );
+  const pending = iterator.next();
+  await new Promise((r) => setTimeout(r, 10));
+  controller.abort();
+  await assert.rejects(pending, /已取消/);
+});

@@ -1,3 +1,4 @@
+import { modelUnavailable } from "../discovery/retry.js";
 import { reviewPage } from "./page-visual-review.js";
 import { PagePainter } from "../prototypes/page-painter.js";
 import { streamModel } from "../agent/model-client.js";
@@ -58,7 +59,7 @@ export function registerWorkbenchIpc(
   const painter = new PagePainter(
     projects,
     versions,
-    async (prompt, signal, capture, scope) => {
+    async (prompt, signal, capture, scope, onProgress) => {
       const imageSupported = models.capabilities(scope)?.image === "supported";
       const input = await models.request(
         scope,
@@ -87,6 +88,7 @@ export function registerWorkbenchIpc(
       let html = "";
       for await (const chunk of streamModel(input)) {
         html += chunk;
+        onProgress?.(html.length);
         if (html.length > 1000000) throw new Error("区域输出超过大小限制");
       }
       return html;
@@ -128,16 +130,24 @@ export function registerWorkbenchIpc(
       },
     ),
     discoveryModel(models),
-    async (scope, run, signal) => {
+    async (scope, run, signal, retryFailed = true) => {
       const failures: string[] = [];
       for (const captureId of run.captureIds) {
         signal.throwIfAborted();
+        const previous = run.pageTasks
+          ?.filter((p) => p.captureId === captureId)
+          .at(-1);
+        if (!retryFailed && previous?.state === "failed") {
+          failures.push(previous.error || "页面绘制失败");
+          continue;
+        }
         try {
           await painter.paint(scope, run, captureId, signal, () =>
             discovery.memory.saveRun(scope, run),
           );
         } catch (e) {
           signal.throwIfAborted();
+          if (modelUnavailable(e)) throw e;
           failures.push(e instanceof Error ? e.message : "页面绘制失败");
         }
       }

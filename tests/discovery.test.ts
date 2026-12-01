@@ -1267,3 +1267,120 @@ test("incremental overview paints each observation before the next browser actio
     db.close();
   }
 });
+
+test("transport failure in page painting stops exploration without retrying other pages at finalization", async () => {
+  const { db, projects, p } = fixture();
+  let observes = 0,
+    paints = 0,
+    finalizes = 0;
+  const browser = {
+    open: async () => {},
+    begin: async () => page.url,
+    observe: async () => {
+      observes++;
+      return { ...page, png: new Uint8Array([1]) };
+    },
+    action: async () => {
+      throw new Error("must not navigate");
+    },
+    manual: async () => {},
+    close: () => {},
+  };
+  const service = new DiscoveryService(
+    projects,
+    browser,
+    async () =>
+      JSON.stringify({
+        module: "客户",
+        observation: "列表",
+        action: { kind: "finish", reason: "已采集" },
+      }),
+    async () => {
+      finalizes++;
+      return "bad";
+    },
+    async () => {
+      paints++;
+      throw new Error(
+        "自动重试 3 次后仍失败：无法连接模型服务（ECONNREFUSED）",
+      );
+    },
+  );
+  try {
+    await service.start(p.id, "了解", 16, "overview");
+    for (let i = 0; i < 200 && service.state(p.id).activity; i++)
+      await new Promise((r) => setTimeout(r, 5));
+    const state = service.state(p.id);
+    assert.equal(state.run?.state, "paused");
+    assert.equal(state.activity, null);
+    assert.equal(observes, 1);
+    assert.equal(paints, 1);
+    assert.equal(finalizes, 0);
+    assert.match(state.run!.message, /ECONNREFUSED/);
+  } finally {
+    await service.close();
+    db.close();
+  }
+});
+test("retry generation activity is observable and cancellable while its IPC is pending", async () => {
+  const { db, projects, p } = fixture();
+  let service!: DiscoveryService;
+  let hold = false;
+  const browser = {
+    open: async () => {},
+    begin: async () => page.url,
+    observe: async () => ({ ...page, png: new Uint8Array([1]) }),
+    action: async () => {},
+    manual: async () => {},
+    close: () => {},
+  };
+  service = new DiscoveryService(
+    projects,
+    browser,
+    async (_id, prompt) => {
+      if (prompt.startsWith("PRODUCK_DISCOVERY_MODULE"))
+        return moduleReply(prompt);
+      if (prompt.startsWith("PRODUCK_DISCOVERY_REPORT"))
+        return JSON.stringify(output(service.state(p.id).run!));
+      return JSON.stringify({
+        module: "客户",
+        observation: "列表",
+        action: { kind: "finish", reason: "完成" },
+      });
+    },
+    async (_scope, _run, signal, retryFailed) => {
+      if (!hold) {
+        assert.equal(retryFailed, false);
+        return "old-candidate";
+      }
+      assert.equal(retryFailed, true);
+      await new Promise<void>((_resolve, reject) =>
+        signal.addEventListener("abort", () => reject(new Error("cancelled")), {
+          once: true,
+        }),
+      );
+      return "never";
+    },
+  );
+  try {
+    await service.start(p.id, "了解", 16, "overview");
+    for (let i = 0; i < 300 && service.state(p.id).activity; i++)
+      await new Promise((r) => setTimeout(r, 5));
+    const initial = service.state(p.id).run!;
+    assert(initial.reportId);
+    hold = true;
+    const pending = service.generateCandidate(p.id, initial.id);
+    assert.equal(service.state(p.id).activity?.runId, initial.id);
+    await service.cancel(p.id);
+    await pending;
+    const result = service.state(p.id);
+    assert.equal(result.activity, null);
+    assert.equal(result.run?.phase, "ready");
+    assert.equal(result.run?.state, "paused");
+    assert.equal(result.run?.prototypeVersionId, "old-candidate");
+    assert.match(result.run!.message, /已停止/);
+  } finally {
+    await service.close();
+    db.close();
+  }
+});

@@ -28,3 +28,11 @@ export async function retryDiscovery<T>(
     }
   }
 }
+
+/** Only transport/service availability errors stop the page queue; page-specific output errors remain local. */
+export function modelUnavailable(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /ECONNREFUSED|ECONNRESET|无法连接模型|模型连接中断|模型流提前中断|模型请求超时|模型.*超时|503|502|504|429|鉴权|401|403|服务不可用/i.test(
+    message,
+  );
+}

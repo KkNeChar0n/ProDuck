@@ -483,3 +483,39 @@ test("legacy fixed shell recovers only unambiguous measured offsets", () => {
   });
   assert(plan.template.includes("left:232px;top:0px"));
 });
+
+test("stopping a hung model releases painter and ignores late response", async () => {
+  const f = setup(false);
+  const controller = new AbortController();
+  let resolve!: (s: string) => void;
+  try {
+    const painter = new PagePainter(
+      f.projects,
+      f.versions,
+      async (_p, _s, _c, _scope, progress) => {
+        progress?.(24);
+        return new Promise((r) => {
+          resolve = r;
+        });
+      },
+    );
+    const pending = painter.paint(
+      f.project.id,
+      f.run,
+      f.capture.id,
+      controller.signal,
+      () => {},
+    );
+    assert.equal(f.run.pageTasks![0].parts[0].characters, 24);
+    assert(f.run.pageTasks![0].parts[0].requestedAt);
+    controller.abort();
+    await assert.rejects(pending);
+    assert.equal(f.run.pageTasks![0].state, "failed");
+    assert.match(f.run.pageTasks![0].error!, /已停止/);
+    resolve(JSON.stringify(patch));
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(f.versions.list(f.project.id).length, 0);
+  } finally {
+    f.close();
+  }
+});

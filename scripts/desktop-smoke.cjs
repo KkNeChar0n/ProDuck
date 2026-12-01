@@ -321,7 +321,8 @@ const wait = async (w, expression, timeoutMs = 10000) => {
     0,
   );
   let failBatchOnce = true;
-  let failPageRegionOnce = true;
+  let failPageRegionOnce = true,
+    holdPagePatch = false;
   server = createServer((req, res) => {
     if (req.method === "GET" && req.url === "/v1/models") {
       assert.equal(req.headers.authorization, "Bearer synthetic-desktop-token");
@@ -363,6 +364,15 @@ const wait = async (w, expression, timeoutMs = 10000) => {
         }
       }
       assert.equal(data.reasoning_effort, "high");
+      if (
+        data.stream &&
+        holdPagePatch &&
+        data.messages[0].content.startsWith("PRODUCK_PAGE_PATCH")
+      ) {
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        res.flushHeaders();
+        return;
+      }
       if (data.stream) {
         res.writeHead(200, { "Content-Type": "text/event-stream" });
         let content = data.messages[0].content.includes("原型工程师")
@@ -1577,6 +1587,50 @@ const wait = async (w, expression, timeoutMs = 10000) => {
   writeFileSync(
     "docs/verification/desktop-page-paint-retry.png",
     (await wc.capturePage()).toPNG(),
+  );
+  await wc.executeJavaScript(
+    `Array.from(document.querySelectorAll('[role="tab"]')).find(b=>b.textContent==='理解产品').click()`,
+  );
+  holdPagePatch = true;
+  await wait(
+    window,
+    `Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='重试生成原型（无需重新探索）'&&!b.disabled)`,
+  );
+  await wc.executeJavaScript(
+    `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='重试生成原型（无需重新探索）').click()`,
+  );
+  await wait(
+    window,
+    `document.querySelector('.paper.discovery')?.textContent.includes('尚未收到正文') && Array.from(document.querySelectorAll('.paper.discovery button')).some(b=>b.textContent==='停止当前任务'&&!b.disabled)`,
+  );
+  const waiting = await wc.executeJavaScript(
+    `window.produck.discovery.state(${JSON.stringify(firstRelease.id)})`,
+  );
+  assert(waiting.activity);
+  assert(
+    waiting.run.pageTasks.some((p) =>
+      p.parts.some(
+        (part) =>
+          part.state === "running" && part.requestedAt && part.characters === 0,
+      ),
+    ),
+  );
+  writeFileSync(
+    "docs/verification/desktop-generation-waiting.png",
+    (await wc.capturePage()).toPNG(),
+  );
+  await wc.executeJavaScript(
+    `Array.from(document.querySelectorAll('.paper.discovery button')).find(b=>b.textContent==='停止当前任务'&&!b.disabled).click()`,
+  );
+  await wait(
+    window,
+    `(async()=>{const s=await window.produck.discovery.state(${JSON.stringify(firstRelease.id)});return !s.activity&&s.run.phase==='ready'&&s.run.message.includes('已停止')})()`,
+    10000,
+  );
+  holdPagePatch = false;
+  await wait(
+    window,
+    `Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='重试此页'&&!b.disabled)`,
   );
   await wc.executeJavaScript(
     `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='重试此页').click()`,

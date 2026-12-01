@@ -133,6 +133,9 @@ export interface PagePaintTask {
   versionId?: string;
   error?: string;
   parts: {
+    requestedAt?: string;
+    lastOutputAt?: string;
+    characters?: number;
     id: string;
     input: string;
     outputPath?: string;
@@ -207,6 +210,7 @@ export interface Understanding {
   approvedAt?: string;
 }
 export interface DiscoveryState {
+  activity?: { runId: string; stopping: boolean } | null;
   run: DiscoveryRun | null;
   reports: Understanding[];
   activeReportId: string | null;

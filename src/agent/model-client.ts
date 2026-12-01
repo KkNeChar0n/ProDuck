@@ -1,3 +1,4 @@
+import { abortable } from "./abortable.js";
 import type { ModelProvider, ReasoningEffort } from "../contracts/models.js";
 export interface ModelRequest {
   provider: ModelProvider;
@@ -219,7 +220,9 @@ export async function* streamModel(
     while (!finished) {
       let packet: ReadableStreamReadResult<Uint8Array>;
       try {
-        packet = await reader.read();
+        packet = input.signal
+          ? await abortable(reader.read(), input.signal)
+          : await reader.read();
       } catch {
         throw new Error(
           input.signal?.aborted ? "已取消" : "模型连接中断，请重试",
@@ -272,7 +275,7 @@ export async function* streamModel(
       }
     }
   } finally {
-    await reader.cancel().catch(() => {});
+    void reader.cancel().catch(() => {});
     reader.releaseLock();
   }
 }

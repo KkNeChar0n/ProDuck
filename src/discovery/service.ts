@@ -1,3 +1,5 @@
+import { modelUnavailable } from "./retry.js";
+import { abortable } from "../agent/abortable.js";
 import { supplementNeeds } from "./supplements.js";
 import { overviewPrompt, overviewMarkdown } from "./overview.js";
 import {
@@ -104,6 +106,7 @@ export class DiscoveryService {
       scope: string,
       run: DiscoveryRun,
       signal: AbortSignal,
+      retryFailed?: boolean,
     ) => Promise<string>,
     private onCapture?: (
       scope: string,
@@ -157,6 +160,12 @@ export class DiscoveryService {
     }
     return {
       run: runs[0] ?? null,
+      activity: this.active.has(project.id)
+        ? {
+            runId: this.active.get(project.id)!.runId,
+            stopping: this.active.get(project.id)!.controller.signal.aborted,
+          }
+        : null,
       reports: this.memory.reports(scope),
       activeReportId: this.memory.active(scope)?.id ?? null,
     };
@@ -454,6 +463,7 @@ export class DiscoveryService {
               signal.throwIfAborted();
               run.prototypeError =
                 error instanceof Error ? error.message : "页面绘制失败";
+              if (modelUnavailable(error)) throw error;
             }
             save();
           }
@@ -696,10 +706,11 @@ export class DiscoveryService {
             : "阶段理解已生成；尚未建立实际功能清单，继续探索可补充梳理";
       save();
       if (run.mode === "overview" && this.onReady)
-        await this.renderCandidate(scope, run, signal);
+        await this.renderCandidate(scope, run, signal, false);
     } catch (e) {
       preserveModuleProgress(run);
       run.state = "paused";
+      if (run.phase === "generating") run.phase = "ready";
       run.message = signal.aborted
         ? "已暂停，采集依据已保留，可继续自动体验"
         : e instanceof Error
@@ -708,7 +719,10 @@ export class DiscoveryService {
       save();
     } finally {
       try {
-        await this.browser.manual(run.projectId);
+        await abortable(
+          this.browser.manual(run.projectId),
+          AbortSignal.timeout(3000),
+        );
       } catch {
         run.state = "paused";
         run.message += "；Chrome 未能解除自动模式，请关闭该独立窗口后重新打开";
@@ -744,7 +758,10 @@ export class DiscoveryService {
     const previousMessage = run.message;
     const result = await retryDiscovery(
       async () => {
-        const raw = await this.model(scope, prompt, signal, image);
+        const raw = await abortable(
+          this.model(scope, prompt, signal, image),
+          signal,
+        );
         json(raw);
         return raw;
       },
@@ -774,6 +791,7 @@ export class DiscoveryService {
     scope: string,
     run: DiscoveryRun,
     signal: AbortSignal,
+    retryFailed = true,
   ) {
     if (!this.onReady || (!run.reportId && !this.onCapture)) return;
     run.phase = "generating";
@@ -782,16 +800,27 @@ export class DiscoveryService {
       "正在完成页面绘制任务；已完成页面可在原型页查看，补充列表保留在理解产品中";
     this.memory.saveRun(scope, run);
     try {
-      run.prototypeVersionId = await this.onReady(scope, run, signal);
+      run.prototypeVersionId = await this.onReady(
+        scope,
+        run,
+        signal,
+        retryFailed,
+      );
       signal.throwIfAborted();
       run.phase = "ready";
       run.message =
         "原型已生成，可在原型页体验；缺失内容可在理解产品中粘贴截图后提交补充";
     } catch (error) {
       run.phase = "ready";
-      run.prototypeError =
-        error instanceof Error ? error.message : "原型生成失败";
-      run.message = "资料已整理；原型生成失败，可重试，已有成果保留";
+      run.prototypeError = signal.aborted
+        ? "已停止生成，已有成果保留"
+        : error instanceof Error
+          ? error.message
+          : "原型生成失败";
+      if (signal.aborted || modelUnavailable(error)) run.state = "paused";
+      run.message = signal.aborted
+        ? "已停止生成，已有成果保留，可重试未完成页面"
+        : "原型生成已暂停，可重试，已有成果保留";
     }
     this.memory.saveRun(scope, run);
   }
@@ -836,6 +865,8 @@ export class DiscoveryService {
     entry.task = page
       ? (async () => {
           run.phase = "generating";
+          run.prototypeError = undefined;
+          run.message = "正在重试当前页面，可随时停止";
           this.memory.saveRun(scope, run);
           try {
             await this.onCapture!(
@@ -845,10 +876,20 @@ export class DiscoveryService {
               controller.signal,
             );
           } catch (e) {
-            run.prototypeError =
-              e instanceof Error ? e.message : "页面绘制失败";
+            run.prototypeError = controller.signal.aborted
+              ? "已停止，完成内容保留，可重试此页"
+              : e instanceof Error
+                ? e.message
+                : "页面绘制失败";
+            if (controller.signal.aborted || modelUnavailable(e))
+              run.state = "paused";
           } finally {
             run.phase = "ready";
+            run.message = controller.signal.aborted
+              ? "已停止生成，已有成果保留，可重试此页"
+              : run.prototypeError
+                ? "页面绘制失败，可重试，已有成果保留"
+                : "当前页面绘制完成，可查看原型";
             if (!run.pageTasks?.some((p) => p.state !== "done"))
               run.prototypeError = undefined;
             this.memory.saveRun(scope, run);
@@ -1042,8 +1083,12 @@ export class DiscoveryService {
     const entry = this.active.get(this.projects.shared(scope).id);
     if (entry) {
       entry.controller.abort();
-      await entry.task;
-    }
+      try {
+        await abortable(entry.task, AbortSignal.timeout(5000));
+      } catch {
+        /* Still stopping: retain active lock until the task actually settles. */
+      }
+    } else this.state(scope);
   }
   async close() {
     for (const entry of this.active.values()) entry.controller.abort();
