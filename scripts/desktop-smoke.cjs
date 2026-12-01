@@ -354,8 +354,12 @@ const wait = async (w, expression, timeoutMs = 10000) => {
         if (data.stream && data.messages[0].content.includes("原型工程师")) {
           screenshotPrototypeRequests++;
           assert(parts.some((p) => p.type === "image_url"));
-          assert(data.messages[0].content.includes("原型基线"));
-          assert(data.messages[0].content.includes("粘贴布局参考"));
+          assert(
+            data.messages[0].content.includes("原型基线") ||
+              data.messages[0].content.startsWith("PRODUCK_PAGE_PATCH"),
+          );
+          if (!data.messages[0].content.startsWith("PRODUCK_PAGE_PATCH"))
+            assert(data.messages[0].content.includes("粘贴布局参考"));
         }
       }
       assert.equal(data.reasoning_effort, "high");
@@ -369,8 +373,16 @@ const wait = async (w, expression, timeoutMs = 10000) => {
           : data.messages[0].content.includes("Markdown PRD")
             ? "# 客户管理 PRD\n\n## 目标\n支持筛选和新增客户。\n\n## 待确认\n权限规则待确认。"
             : "模型流式响应已验证";
+        if (data.messages[0].content.startsWith("PRODUCK_PAGE_PATCH"))
+          content = JSON.stringify({
+            replacements: [],
+            appendHtml: "",
+            css: "",
+            script: "/* fixture local simulation */",
+          });
         if (
-          data.messages[0].content.startsWith("PRODUCK_PAGE_REGION") &&
+          (data.messages[0].content.startsWith("PRODUCK_PAGE_REGION") ||
+            data.messages[0].content.startsWith("PRODUCK_PAGE_PATCH")) &&
           failPageRegionOnce
         ) {
           content = "fixture: incomplete page response";
@@ -1556,7 +1568,7 @@ const wait = async (w, expression, timeoutMs = 10000) => {
   );
   assert(
     await wc.executeJavaScript(
-      `document.querySelector('[aria-label="逐页绘制任务"]').textContent.includes('模型输出缺少 HTML 文档')`,
+      `document.querySelector('[aria-label="逐页绘制任务"]').textContent.includes('页面补丁不是完整 JSON')`,
     ),
   );
   await wc.executeJavaScript(
@@ -1806,7 +1818,7 @@ const wait = async (w, expression, timeoutMs = 10000) => {
   );
   assert(!repainted.prototypeError);
   assert.notEqual(repainted.prototypeVersionId, repaintTask.versionId);
-  assert.equal(repainted.pageTasks.at(-1).layout.version, 1);
+  assert.equal(repainted.pageTasks.at(-1).layout.version, 2);
   assert(
     (
       await wc.executeJavaScript(
@@ -1896,6 +1908,20 @@ const wait = async (w, expression, timeoutMs = 10000) => {
   assert.equal(supplemented.run.supplements.length, 2);
   assert.equal(supplemented.activeReportId, beforeSupplement.activeReportId);
   assert.equal(supplemented.run.roundSteps, beforeSupplement.run.roundSteps);
+  const imageRequestsBeforeRedraw = screenshotPrototypeRequests;
+  const automaticImageRun = await wc.executeJavaScript(
+    `window.produck.discovery.generateCandidate(${JSON.stringify(firstRelease.id)},${JSON.stringify(supplemented.run.id)},${JSON.stringify(repaintTask.id)},true)`,
+  );
+  assert(!automaticImageRun.prototypeError);
+  assert(
+    screenshotPrototypeRequests > imageRequestsBeforeRedraw,
+    "automatic capture screenshot must be sent after image capability is verified",
+  );
+  assert(automaticImageRun.pageTasks.at(-1).visualReview.path);
+  assert.equal(
+    automaticImageRun.pageTasks.at(-1).visualReview.imageMode,
+    "自动截图 + 页面结构",
+  );
   const exportedPage = join(root, "page.html");
   dialog.showSaveDialog = async () => ({
     canceled: false,

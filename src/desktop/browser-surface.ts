@@ -141,9 +141,14 @@ export class BrowserSurface {
 export class PrototypeSurface {
   private view: WebContentsView | null = null;
   private attached = false;
+  private sourceWidth?: number;
   constructor(private getWindow: () => BrowserWindow | null) {}
-  async load(html: string) {
+  async load(html: string, viewport?: { width: number; height: number }) {
     this.close();
+    this.sourceWidth =
+      viewport && Number.isFinite(viewport.width) && viewport.width >= 320
+        ? viewport.width
+        : undefined;
     const view = new WebContentsView({
       webPreferences: {
         preload: fileURLToPath(
@@ -235,6 +240,16 @@ export class PrototypeSurface {
       win.contentView.addChildView(view);
       this.attached = true;
     }
+    if (this.sourceWidth)
+      view.webContents.setZoomFactor(
+        Math.max(
+          0.1,
+          Math.min(
+            1,
+            Math.min(bounds.width, size.width - x) / this.sourceWidth,
+          ),
+        ),
+      );
     view.setBounds({
       x,
       y,

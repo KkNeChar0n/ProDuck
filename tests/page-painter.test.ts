@@ -1,3 +1,9 @@
+import { createHash } from "node:crypto";
+import {
+  planPageBaseline,
+  applyPagePatches,
+  parsePagePatch,
+} from "../src/prototypes/page-baseline.js";
 import {
   planRegions,
   fillRegionSlots,
@@ -23,7 +29,7 @@ const large = Array.from(
   { length: 40 },
   (_, i) => `<section><h2>模块${i}</h2><p>${"内容".repeat(900)}</p></section>`,
 ).join("");
-function setup() {
+function setup(legacy = true) {
   const root = mkdtempSync(join(tmpdir(), "produck-paint-"));
   const db = openProjectDatabase(join(root, "db"));
   const projects = new ProjectRepository(db, join(root, "state"));
@@ -59,6 +65,31 @@ function setup() {
     ],
     pageTasks: [],
   } as unknown as DiscoveryRun;
+  if (legacy) {
+    const plan = planRegions(capture);
+    run.pageTasks = [
+      {
+        id: "legacy",
+        key: createHash("sha256")
+          .update(
+            JSON.stringify([
+              "",
+              capture.url,
+              "A",
+              capture.html || capture.structure,
+              capture.text,
+            ]),
+          )
+          .digest("hex"),
+        captureId: capture.id,
+        title: capture.title,
+        module: "A",
+        state: "pending",
+        layout: { version: 1, template: plan.template },
+        parts: plan.parts.map((p) => ({ ...p, state: "pending" })),
+      },
+    ];
+  }
   return {
     root,
     db,
@@ -224,8 +255,15 @@ test("region layout retains shell parents and stable slots through nested splitt
 test("redrawing a completed legacy page uses its capture and preserves the old candidate", async () => {
   const f = setup();
   try {
-    const painter = new PagePainter(f.projects, f.versions, async () =>
-      html("candidate"),
+    const painter = new PagePainter(f.projects, f.versions, async (prompt) =>
+      prompt.startsWith("PRODUCK_PAGE_PATCH")
+        ? JSON.stringify({
+            replacements: [],
+            appendHtml: "",
+            css: "",
+            script: "/* candidate */",
+          })
+        : html("candidate"),
     );
     const first = await painter.paint(
       f.project.id,
@@ -258,9 +296,190 @@ test("redrawing a completed legacy page uses its capture and preserves the old c
       first,
     );
     assert.equal(f.run.pageTasks![0].versionId, first);
-    assert.equal(f.run.pageTasks!.at(-1)!.layout?.version, 1);
+    assert.equal(f.run.pageTasks!.at(-1)!.layout?.version, 2);
     assert(f.versions.read(f.project.id, first).includes("candidate"));
   } finally {
     f.close();
   }
+});
+
+const patch = {
+  replacements: [],
+  appendHtml: "",
+  css: "",
+  script: "/* local simulation */",
+};
+test("new large page preserves complete baseline in one model call and reuses completed output", async () => {
+  const f = setup(false);
+  let calls = 0;
+  try {
+    const painter = new PagePainter(f.projects, f.versions, async (prompt) => {
+      calls++;
+      assert(prompt.startsWith("PRODUCK_PAGE_PATCH"));
+      assert(prompt.length < 30000);
+      assert(!prompt.includes("米白背景"));
+      return JSON.stringify(patch);
+    });
+    const id = await painter.paint(
+      f.project.id,
+      f.run,
+      f.capture.id,
+      new AbortController().signal,
+      () => {},
+    );
+    assert.equal(calls, 1);
+    assert.equal(f.run.pageTasks![0].layout?.version, 2);
+    const output = f.versions.read(f.project.id, id);
+    for (let i = 0; i < 40; i++) assert(output.includes(`模块${i}`));
+    assert(output.includes("内容".repeat(900)));
+    await painter.paint(
+      f.project.id,
+      f.run,
+      f.capture.id,
+      new AbortController().signal,
+      () => {},
+    );
+    assert.equal(calls, 1);
+  } finally {
+    f.close();
+  }
+});
+test("patch validation protects common shell and preserves layout boxes and existing scripts", () => {
+  const source = {
+    html: '<html><body><aside style="width:241px">menu</aside><main style="margin-left:241px"><button>新增</button></main></body></html>',
+    text: "",
+    structure: "",
+  };
+  const plan = planPageBaseline(source),
+    index = JSON.parse(plan.parts[0].input);
+  const side = index.find((n: any) => n.tag === "aside"),
+    button = index.find((n: any) => n.tag === "button");
+  assert.throws(
+    () =>
+      parsePagePatch(
+        JSON.stringify({
+          ...patch,
+          replacements: [{ target: side.id, html: "bad" }],
+        }),
+        plan.parts[0].input,
+      ),
+    /共同外壳/,
+  );
+  const edited = applyPagePatches(plan.template, [
+    {
+      ...patch,
+      script: `document.querySelector('[data-produck-node="${button.id}"]').onclick=()=>{};`,
+    },
+  ]);
+  const next = planPageBaseline({ ...source, html: edited }, true);
+  assert(next.template.includes("width:241px"));
+  assert(next.template.includes("margin-left:241px"));
+  assert(next.template.includes(`[data-produck-node="${button.id}"]`));
+  assert.equal(
+    JSON.parse(next.parts[0].input).find((n: any) => n.tag === "button").id,
+    button.id,
+  );
+});
+test("complex pages split on at most four semantic roots, not rows; failed patches resume", async () => {
+  const input = {
+    html: `<html><body><main>${"<button>filter</button>".repeat(220)}</main><dialog open>${'<input placeholder="value">'.repeat(220)}</dialog></body></html>`,
+    text: "",
+    structure: "",
+  };
+  const plan = planPageBaseline(input);
+  assert.equal(plan.parts.length, 2);
+  const f = setup(false);
+  let calls = 0,
+    fail = true;
+  try {
+    const c = saveCapture(
+      f.project.workspace,
+      {
+        ...input,
+        title: "complex",
+        url: "https://example.com/b",
+        capturedAt: new Date().toISOString(),
+        actions: [],
+      },
+      new Uint8Array(),
+      false,
+    );
+    f.run.captureIds.push(c.id);
+    const painter = new PagePainter(f.projects, f.versions, async () => {
+      calls++;
+      if (calls === 2 && fail) throw new Error("鉴权失败");
+      return JSON.stringify(patch);
+    });
+    await assert.rejects(
+      painter.paint(
+        f.project.id,
+        f.run,
+        c.id,
+        new AbortController().signal,
+        () => {},
+      ),
+      /鉴权/,
+    );
+    assert.equal(f.run.pageTasks![0].parts[0].state, "done");
+    fail = false;
+    await painter.paint(
+      f.project.id,
+      f.run,
+      c.id,
+      new AbortController().signal,
+      () => {},
+    );
+    assert.equal(calls, 3);
+  } finally {
+    f.close();
+  }
+});
+
+test("visual drift gets one bounded repair and preserves the original candidate baseline", async () => {
+  const f = setup(false);
+  let calls = 0,
+    reviews = 0;
+  try {
+    const painter = new PagePainter(
+      f.projects,
+      f.versions,
+      async (prompt) => {
+        calls++;
+        if (calls === 2) assert(prompt.includes("首屏布局偏移"));
+        return JSON.stringify(patch);
+      },
+      0,
+      async () => {
+        reviews++;
+        return {
+          layoutIssues: reviews === 1 ? ["main x 从 232 变为 0"] : [],
+          path: "test.html",
+        };
+      },
+    );
+    await painter.paint(
+      f.project.id,
+      f.run,
+      f.capture.id,
+      new AbortController().signal,
+      () => {},
+    );
+    assert.equal(calls, 2);
+    assert.equal(reviews, 2);
+    assert.equal(f.run.pageTasks![0].state, "done");
+    assert(f.run.pageTasks![0].repair?.outputPath);
+  } finally {
+    f.close();
+  }
+});
+test("legacy fixed shell recovers only unambiguous measured offsets", () => {
+  const plan = planPageBaseline({
+    html: '<html><body><aside style="position:fixed;width:232px">menu</aside><header style="position:fixed;width:1208px">title</header></body></html>',
+    text: "",
+    structure: JSON.stringify([
+      { tag: "ASIDE", box: { x: 0, y: 0 } },
+      { tag: "HEADER", box: { x: 232, y: 0 } },
+    ]),
+  });
+  assert(plan.template.includes("left:232px;top:0px"));
 });

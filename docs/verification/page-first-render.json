@@ -1,0 +1,64 @@
+{
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "modelTasks": 1,
+  "anchors": {
+    "aside": {
+      "x": 0,
+      "y": 0,
+      "width": 232,
+      "height": 900,
+      "color": "rgb(255, 255, 255)",
+      "background": "rgb(23, 60, 113)"
+    },
+    "header": {
+      "x": 232,
+      "y": 0,
+      "width": 1208,
+      "height": 64,
+      "color": "rgb(23, 45, 75)",
+      "background": "rgb(255, 255, 255)"
+    },
+    "main": {
+      "x": 232,
+      "y": 64,
+      "width": 1208,
+      "height": 747.515625,
+      "color": "rgb(23, 45, 75)",
+      "background": "rgba(0, 0, 0, 0)"
+    },
+    "table": {
+      "x": 256,
+      "y": 202.515625,
+      "width": 1160,
+      "height": 585,
+      "color": "rgb(23, 45, 75)",
+      "background": "rgb(255, 255, 255)"
+    },
+    "button": {
+      "x": 419.5,
+      "y": 164.515625,
+      "width": 46,
+      "height": 38,
+      "color": "rgb(255, 255, 255)",
+      "background": "rgb(37, 99, 235)"
+    },
+    "input": {
+      "x": 256,
+      "y": 167.015625,
+      "width": 163.5,
+      "height": 34,
+      "color": "rgb(0, 0, 0)",
+      "background": "rgb(255, 255, 255)"
+    }
+  },
+  "pixelDifferencePercent": 1.31,
+  "interactions": {
+    "count": 1,
+    "opened": true,
+    "closed": true
+  },
+  "scope": "Synthetic rendered source, real snapshot and patch application. Not a real model acceptance test."
+}

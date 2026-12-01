@@ -1,4 +1,5 @@
 export interface Capture {
+  viewport?: { width: number; height: number };
   html?: string;
   htmlPath?: string;
   captureNotes?: string[];
@@ -103,7 +104,12 @@ export interface PrototypeEdit {
   state?: PreviewState;
 }
 export interface PrototypeDetails {
-  page?: { taskId: string; title: string; module: string };
+  page?: {
+    taskId: string;
+    title: string;
+    module: string;
+    viewport?: { width: number; height: number };
+  };
   understanding?: { id: string; digest: string; draft?: boolean };
   coverage?: {
     captureId: string;

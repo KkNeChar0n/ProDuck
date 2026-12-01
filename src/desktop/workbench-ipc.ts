@@ -1,3 +1,4 @@
+import { reviewPage } from "./page-visual-review.js";
 import { PagePainter } from "../prototypes/page-painter.js";
 import { streamModel } from "../agent/model-client.js";
 import { latestDescendant } from "../prototypes/lineage.js";
@@ -58,11 +59,19 @@ export function registerWorkbenchIpc(
     projects,
     versions,
     async (prompt, signal, capture, scope) => {
-      const input = await models.request(scope, prompt, signal);
+      const imageSupported = models.capabilities(scope)?.image === "supported";
+      const input = await models.request(
+        scope,
+        prompt +
+          (imageSupported
+            ? "\n视觉依据：本次附带采集原图。"
+            : "\n视觉依据：本次仅有页面结构和计算样式，未提供图像；不要声称已看过截图。"),
+        signal,
+      );
       input.maxTokens = 8192;
-      if (capture.manualScreenshot) {
-        if (models.capabilities(scope)?.image !== "supported")
-          throw new Error("请先在项目模型设置测试图像能力，再补充截图");
+      if (capture.manualScreenshot && !imageSupported)
+        throw new Error("请先在项目模型设置测试图像能力，再补充截图");
+      if (imageSupported) {
         input.images = [
           {
             mediaType: "image/png",
@@ -82,6 +91,22 @@ export function registerWorkbenchIpc(
       }
       return html;
     },
+    1000,
+    async (scope, capture, html, taskId, signal, baseline) => ({
+      ...(await reviewPage(
+        projects.context(scope).workspace,
+        projects.shared(scope).workspace,
+        capture,
+        html,
+        taskId,
+        signal,
+        baseline,
+      )),
+      imageMode:
+        models.capabilities(scope)?.image === "supported"
+          ? "自动截图 + 页面结构"
+          : "仅页面结构：模型图像能力未验证或不支持",
+    }),
   );
   const discovery = new DiscoveryService(
     projects,
@@ -162,6 +187,20 @@ export function registerWorkbenchIpc(
       await painter.paint(scope, run, captureId, signal, () =>
         discovery.memory.saveRun(scope, run),
       );
+    },
+  );
+  ipcMain.handle(
+    "discovery:open-page-review",
+    async (e, id: string, runId: string, taskId: string) => {
+      trusted(e, id);
+      const run = discovery.memory.run(id, runId);
+      const task = run.pageTasks?.find((p) => p.id === taskId);
+      if (!task?.visualReview?.path)
+        throw new Error("此页尚无视觉对照，请重新绘制此页");
+      const error = await shell.openPath(
+        projectPath(projects.context(id).workspace, task.visualReview.path),
+      );
+      if (error) throw new Error(error);
     },
   );
   ipcMain.handle(
@@ -721,7 +760,10 @@ export function registerWorkbenchIpc(
       browser.hide();
       previewProject = id;
       previewVersion = versionId;
-      await preview.load(versions.read(id, versionId));
+      await preview.load(
+        versions.read(id, versionId),
+        versions.details(id, versionId)?.page?.viewport,
+      );
       const saved = versions.details(id, versionId)?.state;
       return saved ? preview.restoreState(saved) : null;
     },

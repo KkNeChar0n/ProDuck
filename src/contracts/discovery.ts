@@ -31,6 +31,7 @@ export interface DiscoveryElement {
   skipsValidation?: boolean;
 }
 export interface DiscoveryPage {
+  viewport?: { width: number; height: number };
   html?: string;
   captureNotes?: string[];
   title: string;
@@ -111,7 +112,16 @@ export interface DiscoveryFeature {
   sourceIds: string[];
 }
 export interface PagePaintTask {
-  layout?: { version: 1; template: string };
+  layout?: { version: 1 | 2; template: string };
+  paintPhase?: "enhancing" | "reviewing" | "repairing";
+  repair?: { input: string; outputPath?: string };
+  visualReview?: {
+    layoutIssues?: string[];
+    path?: string;
+    difference?: number;
+    warning?: string;
+    imageMode?: string;
+  };
   repaint?: boolean;
   baselineId?: string;
   id: string;
@@ -225,6 +235,7 @@ export interface DiscoveryBridge {
     description: string,
   ): Promise<DiscoveryRun | null>;
   exportPage(id: string, captureId: string): Promise<void>;
+  openPageReview(id: string, runId: string, taskId: string): Promise<void>;
   open(id: string, url: string): Promise<void>;
   state(id: string): Promise<DiscoveryState>;
   start(id: string, goal: string, budget: number): Promise<DiscoveryRun>;

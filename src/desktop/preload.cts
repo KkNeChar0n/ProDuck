@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld(
           module,
           description,
         ),
+      openPageReview: (id: string, runId: string, taskId: string) =>
+        ipcRenderer.invoke("discovery:open-page-review", id, runId, taskId),
       exportPage: (id: string, captureId: string) =>
         ipcRenderer.invoke("discovery:export-page", id, captureId),
       open: (id: string, url: string) =>

@@ -54,7 +54,7 @@ export function PagePaintProgress({
         页面原型 · 已完成 {done}/{tasks.length} 页
       </strong>
       <p className="muted">
-        每页独立绘制；复杂页面自动拆为区域。可先查看已完成页面，失败只重试未完成区域。
+        保留页面底稿与原有风格，再补模拟交互。复杂页面最多拆为四个完整区域；生成后请打开视觉对照核对。
       </p>
       {error && <p role="alert">{error}</p>}
       <div className="page-paint-list">
@@ -68,16 +68,44 @@ export function PagePaintProgress({
                 (
                   {
                     pending: "等待绘制",
-                    running: "正在绘制",
+                    running:
+                      task.paintPhase === "reviewing"
+                        ? "正在渲染核对"
+                        : task.paintPhase === "repairing"
+                          ? "正在修复布局偏移"
+                          : "正在补充交互",
                     done: "已完成",
                     failed: "绘制失败",
                   } as const
                 )[task.state]
               }{" "}
-              · 区域 {task.parts.filter((p) => p.state === "done").length}/
+              · {task.layout?.version === 2 ? "交互补充" : "区域"}{" "}
+              {task.parts.filter((p) => p.state === "done").length}/
               {task.parts.length}
             </small>
             {task.error && <p role="alert">{task.error}</p>}
+            {task.visualReview && (
+              <p className="muted">
+                {task.visualReview.imageMode} ·{" "}
+                {task.visualReview.path
+                  ? "已渲染，待视觉核对"
+                  : "视觉核对未完成"}
+                {task.visualReview.warning
+                  ? ` · ${task.visualReview.warning}`
+                  : ""}
+              </p>
+            )}
+            {task.visualReview?.path && (
+              <button
+                onClick={() =>
+                  void desktop()
+                    .discovery.openPageReview(projectId, run.id, task.id)
+                    .catch((e) => setError(errorText(e)))
+                }
+              >
+                查看原图与原型对照
+              </button>
+            )}
             {task.versionId && (
               <button
                 onClick={() =>
@@ -137,7 +165,9 @@ export function PagePaintProgress({
             )}
             {task.parts.length > 1 && (
               <details>
-                <summary>区域任务</summary>
+                <summary>
+                  {task.layout?.version === 2 ? "交互补充任务" : "区域任务"}
+                </summary>
                 {task.parts.map((p, i) => (
                   <p key={p.id}>
                     区域 {i + 1} ·{" "}
