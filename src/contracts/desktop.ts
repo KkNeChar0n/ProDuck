@@ -231,6 +231,11 @@ export interface DesktopBridge {
     cancel(id: string): Promise<void>;
   };
   models: {
+    workLog(id: string): Promise<import("./models.js").ModelWorkSummary[]>;
+    workRecord(
+      id: string,
+      recordId: string,
+    ): Promise<import("./models.js").ModelWorkRecord>;
     catalog(
       projectId: string,
       input: import("./models.js").ModelCatalogInput,

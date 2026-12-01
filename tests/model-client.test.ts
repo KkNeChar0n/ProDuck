@@ -291,3 +291,62 @@ test("stalled SSE can be cancelled even when transport does not observe signal",
   controller.abort();
   await assert.rejects(pending, /已取消/);
 });
+
+test("stream generation has no application deadline after 120 seconds and emits actual work events", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = new AbortController();
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  const events: import("../src/contracts/models.js").ModelWorkEvent[] = [];
+  const iterator = streamModel(
+    { ...input, signal: controller.signal, onWork: (e) => events.push(e) },
+    async (_url, init) => {
+      assert.equal(
+        init?.signal,
+        controller.signal,
+        "must not inject a total-duration timeout signal",
+      );
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            stream = c;
+          },
+        }),
+      );
+    },
+  );
+  const pending = iterator.next();
+  await Promise.resolve();
+  await Promise.resolve();
+  t.mock.timers.tick(121000);
+  assert.equal(controller.signal.aborted, false);
+  stream.enqueue(
+    new TextEncoder().encode(
+      'data: {"choices":[{"delta":{"content":"正文"}}]}\n\ndata: [DONE]\n\n',
+    ),
+  );
+  assert.equal((await pending).value, "正文");
+  assert.equal((await iterator.next()).done, true);
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ["start", "delta", "completed"],
+  );
+  assert.equal(events[0].text, input.prompt);
+});
+test("stream transport error is not labelled as model service offline", async () => {
+  const response = new Response(
+    new ReadableStream({
+      start(c) {
+        c.error(new Error("socket closed", { cause: { code: "ECONNRESET" } }));
+      },
+    }),
+  );
+  const events: import("../src/contracts/models.js").ModelWorkEvent[] = [];
+  await assert.rejects(async () => {
+    for await (const _ of streamModel(
+      { ...input, onWork: (e) => events.push(e) },
+      transport(response),
+    )) {
+    }
+  }, /响应流异常终止.*ECONNRESET/);
+  assert.equal(events.at(-1)?.type, "failed");
+});

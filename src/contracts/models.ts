@@ -34,3 +34,34 @@ export interface CapabilityReport {
   tools: "supported" | "unsupported" | "unknown";
   notes: string[];
 }
+
+export interface ModelWorkEvent {
+  id: string;
+  type: "start" | "delta" | "output" | "completed" | "failed" | "cancelled";
+  text?: string;
+  characters?: number;
+  model?: string;
+  imageCount?: number;
+}
+export interface ModelWorkRecord {
+  id: string;
+  stage: string;
+  model: string;
+  imageCount: number;
+  startedAt: string;
+  updatedAt: string;
+  status:
+    | "waiting"
+    | "streaming"
+    | "completed"
+    | "failed"
+    | "cancelled"
+    | "interrupted";
+  input: string;
+  output: string;
+  inputTruncated: boolean;
+  outputTruncated: boolean;
+  characters: number;
+  error?: string;
+}
+export type ModelWorkSummary = Omit<ModelWorkRecord, "input" | "output">;

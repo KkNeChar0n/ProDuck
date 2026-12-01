@@ -1,6 +1,6 @@
 {
   "name": "produck",
-  "version": "0.1.36",
+  "version": "0.1.37",
   "private": true,
   "description": "A local-first product manager agent for macOS",
   "type": "module",

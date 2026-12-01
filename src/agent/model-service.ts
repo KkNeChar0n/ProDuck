@@ -1,3 +1,5 @@
+import { redactWorkText } from "./work-log.js";
+import type { ModelWorkEvent } from "../contracts/models.js";
 import { listModels } from "./model-catalog.js";
 import type {
   ModelCatalogInput,
@@ -12,6 +14,10 @@ import { newCredentialReference } from "../integrations/credentials.js";
 import type { ModelInput, ModelProfile } from "../contracts/models.js";
 import { validateEndpoint, type ModelRequest } from "./model-client.js";
 export class ModelService {
+  private workObserver?: (scope: string, event: ModelWorkEvent) => void;
+  observeWork(observer: (scope: string, event: ModelWorkEvent) => void) {
+    this.workObserver = observer;
+  }
   constructor(
     private db: DatabaseSync,
     private credentials: CredentialStore,
@@ -190,6 +196,8 @@ export class ModelService {
     if (!row?.credential_ref) throw new Error("请先配置当前项目的模型");
     const token = await this.credentials.get(String(row.credential_ref));
     if (!token) throw new Error("钥匙串中未找到凭证，请重新填写 token");
+    let output = "",
+      characters = 0;
     return {
       provider: row.provider as ModelRequest["provider"],
       endpoint: String(row.endpoint),
@@ -200,6 +208,29 @@ export class ModelService {
       token,
       prompt,
       signal,
+      onWork: (event) => {
+        if (event.type === "start") {
+          output = "";
+          characters = 0;
+        }
+        if (event.type === "delta") {
+          output = (output + (event.text ?? "")).slice(-60000);
+          characters += (event.text ?? "").length;
+          this.workObserver?.(projectId, {
+            ...event,
+            type: "output",
+            characters,
+            text: redactWorkText(output, token),
+          });
+        } else
+          this.workObserver?.(projectId, {
+            ...event,
+            text:
+              event.text === undefined
+                ? undefined
+                : redactWorkText(event.text, token),
+          });
+      },
     };
   }
 }

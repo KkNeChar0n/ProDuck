@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { ModelWorkEvent } from "../contracts/models.js";
 import { abortable } from "./abortable.js";
 import type { ModelProvider, ReasoningEffort } from "../contracts/models.js";
 export interface ModelRequest {
@@ -12,6 +14,7 @@ export interface ModelRequest {
   image?: { mediaType: "image/png"; base64: string };
   images?: { mediaType: "image/png"; base64: string }[];
   probeTool?: boolean;
+  onWork?: (event: ModelWorkEvent) => void;
 }
 export function validateEndpoint(input: string): string {
   const url = new URL(input);
@@ -137,9 +140,11 @@ async function send(
         headers,
         body: JSON.stringify(requestBody(input, stream)),
         redirect: "error",
-        signal: input.signal
-          ? AbortSignal.any([input.signal, AbortSignal.timeout(120000)])
-          : AbortSignal.timeout(120000),
+        signal: stream
+          ? input.signal
+          : input.signal
+            ? AbortSignal.any([input.signal, AbortSignal.timeout(120000)])
+            : AbortSignal.timeout(120000),
       },
     );
   } catch (error) {
@@ -210,73 +215,117 @@ export async function* streamModel(
   input: ModelRequest,
   transport: typeof fetch = fetch,
 ): AsyncGenerator<string> {
-  const response = await send(input, true, transport);
-  if (!response.body) throw new Error("模型服务没有返回内容");
-  const reader = response.body.getReader(),
-    decoder = new TextDecoder();
-  let buffer = "",
-    finished = false;
-  try {
-    while (!finished) {
-      let packet: ReadableStreamReadResult<Uint8Array>;
-      try {
-        packet = input.signal
-          ? await abortable(reader.read(), input.signal)
-          : await reader.read();
-      } catch {
-        throw new Error(
-          input.signal?.aborted ? "已取消" : "模型连接中断，请重试",
-        );
-      }
-      buffer = (
-        buffer +
-        decoder.decode(packet.value ?? new Uint8Array(), {
-          stream: !packet.done,
-        })
-      ).replace(/\r\n/g, "\n");
-      if (buffer.length > 1024 * 1024) throw new Error("模型事件超过大小限制");
-      let boundary: number;
-      while ((boundary = buffer.indexOf("\n\n")) !== -1) {
-        const event = buffer.slice(0, boundary);
-        buffer = buffer.slice(boundary + 2);
-        const data = event
-          .split("\n")
-          .filter((line) => line.startsWith("data:"))
-          .map((line) => line.slice(5).trimStart())
-          .join("\n");
-        if (!data) continue;
-        if (data === "[DONE]") {
-          finished = true;
-          break;
-        }
-        let value: any;
-        try {
-          value = JSON.parse(data);
-        } catch {
-          throw new Error("模型流式响应格式无效");
-        }
-        if (value.error || value.type === "error")
-          throw new Error("模型在生成过程中返回错误");
-        if (value.type === "message_stop") {
-          finished = true;
-          break;
-        }
-        const text =
-          input.provider === "anthropic"
-            ? value.type === "content_block_delta"
-              ? value.delta?.text
-              : undefined
-            : value.choices?.[0]?.delta?.content;
-        if (typeof text === "string" && text) yield text;
-      }
-      if (packet.done) {
-        if (!finished) throw new Error("模型流提前中断，未收到完成标记");
-        break;
-      }
+  const workId = randomUUID();
+  let terminal = false;
+  const emit = (event: Omit<ModelWorkEvent, "id">) => {
+    if (["completed", "failed", "cancelled"].includes(event.type))
+      terminal = true;
+    try {
+      input.onWork?.({ ...event, id: workId });
+    } catch {
+      /* Logging failure must not cancel generation. */
     }
+  };
+  emit({
+    type: "start",
+    text: input.prompt,
+    model: input.model,
+    imageCount: (input.images ?? (input.image ? [input.image] : [])).length,
+  });
+  try {
+    const response = await send(input, true, transport);
+    if (!response.body) throw new Error("模型服务没有返回内容");
+    const reader = response.body.getReader(),
+      decoder = new TextDecoder();
+    let buffer = "",
+      finished = false;
+    try {
+      while (!finished) {
+        let packet: ReadableStreamReadResult<Uint8Array>;
+        try {
+          packet = input.signal
+            ? await abortable(reader.read(), input.signal)
+            : await reader.read();
+        } catch (error) {
+          const code =
+            error instanceof Error &&
+            error.cause &&
+            typeof error.cause === "object" &&
+            "code" in error.cause
+              ? String(error.cause.code)
+              : "";
+          throw new Error(
+            input.signal?.aborted
+              ? "已取消"
+              : error instanceof Error && error.name === "TimeoutError"
+                ? "模型响应读取超时，请检查代理或上游服务"
+                : `模型响应流异常终止${/^E[A-Z_]+$|^UND_ERR_[A-Z_]+$/.test(code) ? `（${code}）` : ""}，服务可能仍在线，请重试此请求`,
+          );
+        }
+        buffer = (
+          buffer +
+          decoder.decode(packet.value ?? new Uint8Array(), {
+            stream: !packet.done,
+          })
+        ).replace(/\r\n/g, "\n");
+        if (buffer.length > 1024 * 1024)
+          throw new Error("模型事件超过大小限制");
+        let boundary: number;
+        while ((boundary = buffer.indexOf("\n\n")) !== -1) {
+          const event = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          const data = event
+            .split("\n")
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trimStart())
+            .join("\n");
+          if (!data) continue;
+          if (data === "[DONE]") {
+            finished = true;
+            break;
+          }
+          let value: any;
+          try {
+            value = JSON.parse(data);
+          } catch {
+            throw new Error("模型流式响应格式无效");
+          }
+          if (value.error || value.type === "error")
+            throw new Error("模型在生成过程中返回错误");
+          if (value.type === "message_stop") {
+            finished = true;
+            break;
+          }
+          const text =
+            input.provider === "anthropic"
+              ? value.type === "content_block_delta"
+                ? value.delta?.text
+                : undefined
+              : value.choices?.[0]?.delta?.content;
+          if (typeof text === "string" && text) {
+            emit({ type: "delta", text });
+            yield text;
+          }
+        }
+        if (packet.done) {
+          if (!finished) throw new Error("模型流提前中断，未收到完成标记");
+          break;
+        }
+      }
+    } finally {
+      void reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+    emit({ type: "completed" });
+  } catch (error) {
+    emit({
+      type: input.signal?.aborted ? "cancelled" : "failed",
+      text: error instanceof Error ? error.message : "模型请求失败",
+    });
+    throw error;
   } finally {
-    void reader.cancel().catch(() => {});
-    reader.releaseLock();
+    // A consumer can stop early without exhausting this generator.
+    if (!terminal) emit({ type: "cancelled", text: "调用方已结束此请求" });
   }
 }
 

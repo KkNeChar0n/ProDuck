@@ -1,3 +1,4 @@
+import { ModelWorkPanel } from "./ModelWorkPanel";
 import type { ElementSelection } from "../../contracts/workbench";
 import type { PrototypeContext } from "./Workbench";
 import { useEffect, useState } from "react";
@@ -17,6 +18,7 @@ export function AgentPanel({
   onSettings: () => void;
   prototypeContext?: PrototypeContext | null;
 }) {
+  const [hasWork, setHasWork] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]),
     [prompt, setPrompt] = useState(""),
     [running, setRunning] = useState(false),
@@ -149,6 +151,13 @@ export function AgentPanel({
         <span>撰写文档</span>
       </div>
       <div className="messages" aria-live="polite">
+        {project && (
+          <ModelWorkPanel
+            key={project.id}
+            scope={project.id}
+            onHasRecords={setHasWork}
+          />
+        )}
         {messages.length ? (
           messages.map((m) => (
             <div
@@ -161,14 +170,14 @@ export function AgentPanel({
               {m.text || "等待模型响应…"}
             </div>
           ))
-        ) : (
+        ) : hasWork ? null : (
           <div className="message">
             <div className="message-label">准备开始</div>
             {project
               ? `「${project.name}」已准备好。配置项目模型后，可以从一次讨论开始。`
               : "创建项目后即可配置模型并开始对话。"}
             <div className="evidence">
-              在原型页发送要求会生成新候选；其他页面问答会参考已审核的项目理解，暂不保存对话历史。
+              在原型页发送要求会生成新候选；其他页面问答会参考已审核的项目理解。模型输入与回复保存在当前版本的工作记录中。
             </div>
             {project && (
               <button className="link" onClick={onSettings}>
@@ -286,7 +295,7 @@ export function AgentPanel({
             <small>
               {prototypeContext
                 ? "修改当前原型 · 自动保存新版本"
-                : "单次问答 · 此阶段不保存历史"}
+                : "单次问答 · 可查看工作记录"}
             </small>
             {running ? (
               <button

@@ -1,3 +1,4 @@
+import { ModelWorkLog } from "../agent/work-log.js";
 import { UnderstandingRepository } from "../discovery/repository.js";
 import type { ProjectRepository } from "../projects/repository.js";
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
@@ -9,6 +10,21 @@ export function registerModelIpc(
   getWindow: () => BrowserWindow | null,
   projects?: ProjectRepository,
 ) {
+  const workLog = projects ? new ModelWorkLog(projects) : undefined;
+  if (workLog)
+    service.observeWork((scope, event) => workLog.record(scope, event));
+  ipcMain.handle("models:work-log", (event, id: string) => {
+    trusted(event);
+    return workLog?.list(id) ?? [];
+  });
+  ipcMain.handle(
+    "models:work-record",
+    (event, id: string, recordId: string) => {
+      trusted(event);
+      if (!workLog) throw new Error("工作记录不可用");
+      return workLog.read(id, recordId);
+    },
+  );
   const active = new Map<
     string,
     { controller: AbortController; requestId: string }

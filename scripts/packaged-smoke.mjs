@@ -76,6 +76,7 @@ try {
   verifyRuntime(appRoot, manifest);
   for (const name of [
     "desktop-wide-collapsed.png",
+    "desktop-model-work-context.png",
     "desktop-page-paint-retry.png",
   ]) {
     const source = join(work, "docs/verification", name);

@@ -107,6 +107,8 @@ const ready = new Promise((resolve) =>
   ),
 );
 const wait = async (w, expression, timeoutMs = 10000) => {
+  if (process.env.PRODUCK_TEST_APP_ROOT)
+    console.log("Desktop check:", new Error().stack?.split("\n")[2]?.trim());
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (await w.webContents.executeJavaScript(expression)) return;
@@ -322,7 +324,8 @@ const wait = async (w, expression, timeoutMs = 10000) => {
   );
   let failBatchOnce = true;
   let failPageRegionOnce = true,
-    holdPagePatch = false;
+    holdPagePatch = false,
+    heldPageResponse;
   server = createServer((req, res) => {
     if (req.method === "GET" && req.url === "/v1/models") {
       assert.equal(req.headers.authorization, "Bearer synthetic-desktop-token");
@@ -371,6 +374,7 @@ const wait = async (w, expression, timeoutMs = 10000) => {
       ) {
         res.writeHead(200, { "Content-Type": "text/event-stream" });
         res.flushHeaders();
+        heldPageResponse = res;
         return;
       }
       if (data.stream) {
@@ -1615,6 +1619,36 @@ const wait = async (w, expression, timeoutMs = 10000) => {
       ),
     ),
   );
+  await wait(
+    window,
+    `document.querySelector('[aria-label="模型工作上下文"]')?.textContent.includes('等待模型回复')`,
+  );
+  const workRecords = await wc.executeJavaScript(
+    `window.produck.models.workLog(${JSON.stringify(firstRelease.id)})`,
+  );
+  const currentWork = await wc.executeJavaScript(
+    `window.produck.models.workRecord(${JSON.stringify(firstRelease.id)},${JSON.stringify(workRecords[0].id)})`,
+  );
+  assert(currentWork.input.startsWith("PRODUCK_PAGE_PATCH"));
+  assert.equal(currentWork.status, "waiting");
+  heldPageResponse.write(
+    "data: " +
+      JSON.stringify({
+        choices: [{ delta: { content: "正在组织当前页面交互" } }],
+      }) +
+      "\n\n",
+  );
+  await wait(
+    window,
+    `document.querySelector('.model-work-output')?.textContent.includes('正在组织当前页面交互')`,
+  );
+  await wc.executeJavaScript(
+    `document.querySelector('[aria-label="模型工作上下文"] details').open=true;new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(r,150))))`,
+  );
+  writeFileSync(
+    "docs/verification/desktop-model-work-context.png",
+    (await wc.capturePage()).toPNG(),
+  );
   writeFileSync(
     "docs/verification/desktop-generation-waiting.png",
     (await wc.capturePage()).toPNG(),
@@ -1626,6 +1660,10 @@ const wait = async (w, expression, timeoutMs = 10000) => {
     window,
     `(async()=>{const s=await window.produck.discovery.state(${JSON.stringify(firstRelease.id)});return !s.activity&&s.run.phase==='ready'&&s.run.message.includes('已停止')})()`,
     10000,
+  );
+  await wait(
+    window,
+    `document.querySelector('.model-work-heading')?.textContent.includes('已停止')`,
   );
   holdPagePatch = false;
   await wait(

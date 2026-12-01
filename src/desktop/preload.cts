@@ -167,6 +167,9 @@ contextBridge.exposeInMainWorld(
       cancel: (id: string) => ipcRenderer.invoke("documents:cancel", id),
     },
     models: {
+      workLog: (id: string) => ipcRenderer.invoke("models:work-log", id),
+      workRecord: (id: string, recordId: string) =>
+        ipcRenderer.invoke("models:work-record", id, recordId),
       catalog: (id: string, input: unknown) =>
         ipcRenderer.invoke("models:catalog", id, input),
       capabilities: (id: string) =>
