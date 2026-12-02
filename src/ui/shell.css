@@ -1750,3 +1750,65 @@ dialog::backdrop {
   background: var(--paper);
   color: var(--ink);
 }
+.page-review-card {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 16px 0;
+  padding: 14px;
+  border: 1px solid #b7c7ad;
+  border-radius: 10px;
+  background: #f1f4eb;
+  box-shadow: 0 3px 10px #293b2510;
+}
+.page-review-card > strong,
+.page-review-card > small {
+  display: block;
+}
+.page-review-card > strong {
+  margin: 5px 0;
+}
+.page-review-card p {
+  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.page-review-card button {
+  width: 100%;
+  margin-top: 4px;
+}
+.source-page .page-description {
+  margin: 6px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.source-page .page-review-hint {
+  color: #52694c;
+}
+.source-page.is-current {
+  border-left: 3px solid #78916b;
+  padding-left: 9px;
+}
+.page-review-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 10px;
+  padding: 10px 12px;
+}
+.page-review-card > small,
+.page-review-card > strong {
+  grid-column: 1;
+  margin: 0;
+}
+.page-review-card p {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+}
+.page-review-card button {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  width: auto;
+  margin: 0;
+  align-self: center;
+}

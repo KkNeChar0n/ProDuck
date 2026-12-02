@@ -230,6 +230,22 @@ async function wait(check, label = "condition") {
     otherId = imported.snapshot.pages.find((p) =>
       p.file.endsWith("/Reports.vue"),
     ).id;
+  assert(imported.snapshot.pages.every((p) => p.description && p.reviewHint));
+  const statePath = join(
+    projects.context(id).workspace,
+    "source-project/state.json",
+  );
+  const legacyState = JSON.parse(readFileSync(statePath, "utf8"));
+  for (const p of legacyState.snapshot.pages) {
+    delete p.description;
+    delete p.reviewHint;
+  }
+  writeFileSync(statePath, JSON.stringify(legacyState));
+  const upgraded = await invoke("sourceProject.state", id);
+  assert(
+    upgraded.snapshot.pages.every((p) => p.description && p.reviewHint),
+    "existing projects get descriptions",
+  );
   let result = await invoke("sourceProject.understand", id);
   assert.equal(result.task.state, "succeeded");
   await invoke("sourceProject.approveMemory", id, result.memory);
@@ -341,7 +357,38 @@ async function wait(check, label = "condition") {
     readFileSync(join(input, "src/views/Customers.vue"), "utf8"),
     page,
   );
-  await invoke("workbench.approve", id, edited.id);
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "!!document.querySelector('.page-review-card button:not(:disabled)')",
+      ),
+    "visible approval entry",
+  );
+  assert(
+    await wc.executeJavaScript(
+      "document.querySelector('.page-review-card').textContent.includes('客户管理') && document.querySelector('.page-review-card').textContent.includes('重点检查')",
+    ),
+  );
+  assert(
+    await wc.executeJavaScript(
+      "Array.from(document.querySelectorAll('.source-page')).every(p=>p.querySelector('.page-description')?.textContent)",
+    ),
+    "each page explains its purpose",
+  );
+  await wc.executeJavaScript(
+    "document.querySelector('.page-review-card button').click()",
+  );
+  await wait(
+    async () =>
+      (await invoke("workbench.versions", id)).find((v) => v.id === edited.id)
+        ?.approved,
+    "visible button approves selected version",
+  );
+  assert(
+    !(await invoke("workbench.versions", id)).find((v) => v.id === version)
+      ?.approved,
+    "approval does not target a different page/version",
+  );
   await invoke("documents.saveState", id, edited.id, "列表");
   await invoke("workbench.hide");
   await invoke("documents.saveState", id, edited.id, "隐藏画布截图");

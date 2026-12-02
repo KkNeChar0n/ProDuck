@@ -1,3 +1,4 @@
+import { describePage } from "./page-description.js";
 import {
   readdirSync,
   readFileSync,
@@ -14,6 +15,8 @@ export interface SourcePage {
   id: string;
   file: string;
   title: string;
+  description?: string;
+  reviewHint?: string;
   route: string;
 }
 export interface SourceSnapshot {
@@ -115,7 +118,7 @@ export function importSource(
           result.pages.push({
             id: createHash("sha256").update(path).digest("hex").slice(0, 16),
             file: path,
-            title,
+            ...describePage(text, title),
             route: "/" + name,
           });
         }

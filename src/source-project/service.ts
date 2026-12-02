@@ -1,3 +1,4 @@
+import { describePage } from "./page-description.js";
 import { UnderstandingRepository } from "../discovery/repository.js";
 import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -53,6 +54,24 @@ export class SourceProjectService {
     const state: State = existsSync(path)
       ? JSON.parse(readFileSync(path, "utf8"))
       : { snapshot: null, memory: "", candidates: {} };
+    // Backfill existing imported snapshots once, from their saved source copy.
+    if (state.snapshot?.pages.some((page) => !page.description)) {
+      const root = snapshotDirectory(
+        this.projects.context(id).workspace,
+        state.snapshot,
+      );
+      for (const page of state.snapshot.pages) {
+        if (page.description) continue;
+        let source = "";
+        try {
+          source = readFileSync(projectPath(root, page.file), "utf8");
+        } catch {
+          /* Missing copy: provide an explicit unknown description. */
+        }
+        Object.assign(page, describePage(source, page.title));
+      }
+      this.save(id, state);
+    }
     if (state.task?.state === "running" && !this.running.has(id)) {
       state.task.state = "failed";
       state.task.message = "上次任务已中断，可重试";

@@ -53,6 +53,9 @@ export function Workbench({
     [comparison, setComparison] = useState<PrototypeComparison | null>(null);
   const known = useRef(""),
     memorySource = useRef("");
+  const currentPage = state?.snapshot?.pages.find(
+    (p) => p.id === details?.page?.taskId,
+  );
   const current = versions.find((v) => v.id === selected),
     running = state?.task?.state === "running";
   const togglePicker = useCallback(async () => {
@@ -371,15 +374,58 @@ export function Workbench({
               先审核产品理解
             </button>
           )}
+          {selected && current && (
+            <section className="page-review-card" aria-label="当前页面验收">
+              <small>当前验收页面</small>
+              <strong>
+                {currentPage?.title ?? details?.page?.title ?? "当前原型"}
+              </strong>
+              <p>
+                {currentPage?.description ?? "请检查当前原型的内容与交互。"}
+              </p>
+              <p className="muted">
+                {currentPage?.reviewHint ??
+                  "确认布局与主要操作符合预期后通过。"}
+              </p>
+              <button
+                className="primary"
+                disabled={
+                  !ready ||
+                  busy ||
+                  running ||
+                  current.approved ||
+                  !!runtimeIssue
+                }
+                onClick={() =>
+                  void perform(async () => {
+                    await desktop().workbench.approve(projectId, selected);
+                    await refresh();
+                  })
+                }
+              >
+                {current.approved ? "当前页已通过" : "通过当前页"}
+              </button>
+              {runtimeIssue && (
+                <small>请先处理原型运行异常，再通过审核。</small>
+              )}
+            </section>
+          )}
           <div className="source-page-list">
             {state?.snapshot?.pages.map((p) => {
               const version = versions.find(
                 (v) => v.id === state.candidates[p.id],
               );
               return (
-                <div className="source-page" key={p.id}>
+                <div
+                  className={`source-page ${version?.id === selected ? "is-current" : ""}`}
+                  key={p.id}
+                >
                   <div>
                     <strong>{p.title}</strong>
+                    <p className="page-description">
+                      {p.description ?? "页面说明待补充。"}
+                    </p>
+                    <small className="page-review-hint">{p.reviewHint}</small>
                     <small>{p.file}</small>
                     <small>
                       {version
@@ -392,7 +438,7 @@ export function Workbench({
                   <div>
                     {version && (
                       <button onClick={() => setSelected(version.id)}>
-                        查看
+                        {version.id === selected ? "正在查看" : "查看"}
                       </button>
                     )}
                     <button
@@ -500,17 +546,6 @@ export function Workbench({
               {picking ? "结束拾取" : "拾取元素"}
             </button>
             <button
-              disabled={busy || running || current?.approved}
-              onClick={() =>
-                void perform(async () => {
-                  await desktop().workbench.approve(projectId, selected);
-                  await refresh();
-                })
-              }
-            >
-              通过此版本
-            </button>
-            <button
               disabled={busy || running}
               onClick={() =>
                 void perform(async () => {
@@ -615,7 +650,7 @@ export function Workbench({
         ready={ready}
         visible={visible}
         viewport={details?.page?.viewport}
-        title={details?.page?.title}
+        title={currentPage?.title ?? details?.page?.title}
         picking={picking}
         onError={setError}
         onDrag={() => {

@@ -2,6 +2,8 @@ export interface SourcePage {
   id: string;
   file: string;
   title: string;
+  description?: string;
+  reviewHint?: string;
   route: string;
 }
 export interface SourceProjectState {
