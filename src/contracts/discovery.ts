@@ -116,6 +116,8 @@ export interface PagePaintTask {
   paintPhase?: "enhancing" | "reviewing" | "repairing";
   repair?: { input: string; outputPath?: string };
   visualReview?: {
+    interactionIssues?: string[];
+    interactions?: { label: string; result: string }[];
     layoutIssues?: string[];
     path?: string;
     difference?: number;
@@ -145,6 +147,7 @@ export interface PagePaintTask {
   }[];
 }
 export interface DiscoveryRun {
+  manualPages?: boolean;
   pageTasks?: PagePaintTask[];
   roundSteps?: number;
   phase?: "collecting" | "summarizing" | "generating" | "ready";

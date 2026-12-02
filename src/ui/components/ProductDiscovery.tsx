@@ -105,7 +105,8 @@ export function ProductDiscovery({
     <article className="paper discovery">
       <h2>让 Agent 理解产品</h2>
       <p className="muted">
-        打开独立 Chrome → 登录 → 逐页采集并绘制 → 补图与审核 → 写文档
+        打开独立 Chrome → 采集与理解 → 选择一页制作 → 体验通过 → 手动下一页 →
+        写文档
       </p>
       <p>
         每个项目保留独立登录状态。可先在「交接资料」导入已有文档，Agent
@@ -134,7 +135,7 @@ export function ProductDiscovery({
         <button disabled={busy || running}>打开独立 Chrome</button>
       </form>
       <p className="muted">
-        「重新探索」会从0步开始建立新一轮；旧资料与原型保留。每采集一个页面就绘制该页，复杂页面自动拆成区域任务，永久记忆仍需单独审核。
+        「重新探索」会从0步开始建立新一轮；旧资料与原型保留。采集后先列出页面清单，由你逐页选择制作，永久记忆仍需单独审核。
       </p>
       <label>
         本轮关注范围（可选）
@@ -196,7 +197,7 @@ export function ProductDiscovery({
         )}
       </div>
       <p className="muted" id="discovery-budget-help">
-        默认最多16个页面状态，可选2–30；每模块通常只看1个代表页面，必要时补1个关键弹窗。每页采集后立即绘制，主要模块信息足够后即可整理结束，不必跑满步数。继续探索只补充缺失页面，历史记录会复用。
+        默认最多16个页面状态，可选2–30；每模块通常只看1个代表页面，必要时补1个关键弹窗。采集期间不绘制，主要模块信息足够后即可整理结束，不必跑满步数。继续探索只补充缺失页面，历史记录会复用。
       </p>
       <p className="muted">
         Agent
@@ -210,7 +211,7 @@ export function ProductDiscovery({
       )}
       {state.run && (
         <section className="notice">
-          {state.run.prototypeError && (
+          {state.run.prototypeError && !state.run.manualPages && (
             <div className="error" role="alert">
               <strong>
                 {running
@@ -328,7 +329,8 @@ export function ProductDiscovery({
               查看本轮原型
             </button>
           )}
-          {!state.run.prototypeVersionId &&
+          {!state.run.manualPages &&
+            !state.run.prototypeVersionId &&
             !state.run.prototypeError &&
             state.run.reportId &&
             !running && (
@@ -450,6 +452,12 @@ export function ProductDiscovery({
                           report.digest,
                         );
                       await refresh();
+                      if (state.run?.manualPages) {
+                        setNotice(
+                          "理解已保存为长期记忆，请在页面清单选择一页开始制作。",
+                        );
+                        return;
+                      }
                       setNotice(
                         "理解已保存为长期记忆，正在打开对应页面原型；失败时记忆仍保留。",
                       );
@@ -462,9 +470,11 @@ export function ProductDiscovery({
                     })
                   }
                 >
-                  {report.approvedAt
-                    ? "基于此理解生成原型"
-                    : "审核通过并生成原型"}
+                  {state.run?.manualPages
+                    ? "确认理解，按页面清单制作"
+                    : report.approvedAt
+                      ? "基于此理解生成原型"
+                      : "审核通过并生成原型"}
                 </button>
                 {!report.approvedAt && (
                   <button

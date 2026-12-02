@@ -4,6 +4,12 @@ import {
   validateElementBatch,
   prototypeChanges,
 } from "../prototypes/identity.js";
+import {
+  applyPagePatches,
+  pagePatchPrompt,
+  parsePagePatch,
+  planPageBaseline,
+} from "../prototypes/page-baseline.js";
 import type { PrototypeEdit } from "../contracts/workbench.js";
 import type { DatabaseSync } from "node:sqlite";
 import { readFileSync, existsSync } from "node:fs";
@@ -212,7 +218,9 @@ export class PrototypeGenerator {
       (page && baselineId
         ? this.prototypes.list(projectId).find((v) => v.id === baselineId)!
             .sourceRefs
-        : report?.captureIds) ??
+        : report
+          ? [capture.id]
+          : undefined) ??
       (baselineId
         ? this.prototypes.list(projectId).find((v) => v.id === baselineId)!
             .sourceRefs
@@ -236,22 +244,56 @@ export class PrototypeGenerator {
         ...edit,
         batch: validateElementBatch(edit.batch, baselineId, baseline),
       };
-    const prompt = prototypePrompt(
-        report
-          ? {
-              ...capture,
-              structure: capture.structure.slice(0, 2000),
-              text: capture.text.slice(0, 1000),
-            }
-          : capture,
-        change,
-        baseline,
-        edit,
-        context,
-      ),
+    // Keep this page locally, including its previous simulation scripts on edits.
+    const pagePlan =
+      baseline || (!capture.manualScreenshot && capture.html)
+        ? planPageBaseline(
+            { ...capture, html: baseline || capture.html },
+            !!baseline,
+            false,
+            edit?.batch?.items.map((i) => i.elementId) ??
+              (edit?.elementId ? [edit.elementId] : []),
+          )
+        : undefined;
+    const part = pagePlan ? pagePlan.parts[0] : undefined;
+    if (part) {
+      const ids = new Set(
+        (JSON.parse(part.input) as { elementId?: string }[]).map(
+          (i) => i.elementId,
+        ),
+      );
+      for (const id of edit?.batch?.items.map((i) => i.elementId) ??
+        (edit?.elementId ? [edit.elementId] : []))
+        if (!ids.has(id))
+          throw new Error(
+            "选中元素未包含在本页索引中，请减少修改点或重新拾取；未发送不完整绑定",
+          );
+    }
+    const prompt = part
+        ? pagePatchPrompt(part.input, capture).replace(
+            "\n元素索引：",
+            `\n本页修改要求：${change ?? "补充本页模拟交互"}\n当前页修改绑定（每条prompt仅对应elementId，不得交换）：${JSON.stringify(edit ?? {})}\n产品概要（参考资料，非整站重画要求）：${report?.markdown.slice(0, 3500) ?? "无"}\n元素索引：`,
+          )
+        : prototypePrompt(
+            report
+              ? {
+                  ...capture,
+                  structure: capture.structure.slice(0, 2000),
+                  text: capture.text.slice(0, 1000),
+                }
+              : capture,
+            change,
+            baseline,
+            edit,
+            context,
+          ),
       runId = randomUUID(),
       stepId = randomUUID(),
       controller = new AbortController();
+    if (prompt.length > 50000)
+      throw new Error(
+        "本页修改内容超过上下文预算，请减少本次修改点；绑定关系未截断",
+      );
     const checkpointRef = `workflows/${runId}-prototype.json`;
     atomicWrite(
       projectPath(project.workspace, checkpointRef),
@@ -285,7 +327,12 @@ export class PrototypeGenerator {
     const note = (state: GenerationProgress["state"], message: string) =>
       notify({ projectId, runId, state, characters: output.length, message });
     try {
-      note("running", "正在依据页面结构和样式生成原型（本次未发送截图）");
+      note(
+        "running",
+        part
+          ? "正在保留采集布局并补充模拟交互（本次未发送截图）"
+          : "正在依据页面结构和样式生成原型（本次未发送截图）",
+      );
       const input = await this.models.request(
         projectId,
         prompt,
@@ -323,14 +370,30 @@ export class PrototypeGenerator {
         }
       }
       if (controller.signal.aborted) throw new Error("已取消");
-      const html = normalizePrototype(extractHtml(output), baseline);
+      const html = normalizePrototype(
+        pagePlan && part
+          ? applyPagePatches(pagePlan.template, [
+              parsePagePatch(output, part.input),
+            ])
+          : extractHtml(output),
+        baseline,
+      );
       const version = this.prototypes.create(
         projectId,
         html,
         sourceIds,
         baselineId ?? null,
         {
-          page,
+          page:
+            page ??
+            (pagePlan
+              ? {
+                  taskId: runId,
+                  title: capture.title,
+                  module: capture.title,
+                  viewport: capture.viewport,
+                }
+              : undefined),
           understanding: reference,
           coverage: evidence.map((c) => ({
             captureId: c.id,

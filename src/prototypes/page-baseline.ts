@@ -30,6 +30,7 @@ export function planPageBaseline(
   capture: Pick<Capture, "html" | "text" | "structure">,
   trustedBaseline = false,
   splitSemantic = true,
+  selectedIds: string[] = [],
 ) {
   const doc = parse(capture.html!);
   function clean(n: Node) {
@@ -139,10 +140,17 @@ export function planPageBaseline(
         /^h[1-6]$/.test(n.tagName) ||
         attr(n, "role"),
     );
-    const chosen = [...new Set([root, ...priority, ...all])].slice(0, 160);
+    const selected = all.filter((n) =>
+      selectedIds.includes(attr(n, "data-produck-id")),
+    );
+    const chosen = [...new Set([root, ...selected, ...priority, ...all])].slice(
+      0,
+      160,
+    );
     const result = chosen.map((n) => ({
       id: attr(n, "data-produck-node"),
       tag: n.tagName,
+      elementId: attr(n, "data-produck-id") || undefined,
       parent:
         n.parentNode && "tagName" in n.parentNode
           ? attr(n.parentNode, "data-produck-node")

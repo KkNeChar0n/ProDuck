@@ -1,3 +1,5 @@
+import { pendingPageReview } from "../../prototypes/page-gate";
+import type { PrototypeVersion } from "../../contracts/workbench";
 import { useEffect, useState } from "react";
 import type { DiscoveryRun, DiscoveryState } from "../../contracts/discovery";
 import { desktop, errorText } from "../bridge";
@@ -11,6 +13,7 @@ export function PagePaintProgress({
   onOpen: (id: string) => void;
   onStatus?: (text: string) => void;
 }) {
+  const [versions, setVersions] = useState<PrototypeVersion[]>([]);
   const [run, setRun] = useState<DiscoveryRun | null>(null),
     [activity, setActivity] = useState<DiscoveryState["activity"]>(null),
     [stopping, setStopping] = useState(false),
@@ -23,9 +26,13 @@ export function PagePaintProgress({
       if (loading) return;
       loading = true;
       try {
-        const s = await desktop().discovery.state(projectId);
+        const [s, v] = await Promise.all([
+          desktop().discovery.state(projectId),
+          desktop().workbench.versions(projectId),
+        ]);
         if (alive) {
           setRun(s.run);
+          setVersions(v);
           setActivity(s.activity);
         }
       } catch (e) {
@@ -56,10 +63,20 @@ export function PagePaintProgress({
   return (
     <section className="page-paint-progress" aria-label="逐页绘制任务">
       <strong>
-        页面原型 · 已完成 {done}/{tasks.length} 页
+        页面清单 · 已生成 {done}/{tasks.length} 页 · 已通过{" "}
+        {
+          tasks.filter(
+            (t) =>
+              t.versionId &&
+              versions.find(
+                (v) => v.id === latestDescendant(versions, t.versionId!),
+              )?.approved,
+          ).length
+        }{" "}
+        页
       </strong>
       <p className="muted">
-        保留页面底稿与原有风格，再补模拟交互。复杂页面最多拆为四个完整区域；生成后请打开视觉对照核对。
+        选择一页开始制作，保留页面底稿并补充模拟交互。生成后请查看原型、完成检查并通过，再手动选择下一页；不会自动连画。
       </p>
       {(activity || run.state === "running" || run.phase === "generating") && (
         <div role="status">
@@ -88,6 +105,12 @@ export function PagePaintProgress({
           </button>
         </div>
       )}
+      {pendingPageReview(run, versions) && (
+        <p role="status">
+          请先打开「{pendingPageReview(run, versions)!.title}
+          」的最新原型体验并通过，再选择其他页。
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       <div className="page-paint-list">
         {tasks.map((task) => (
@@ -106,7 +129,13 @@ export function PagePaintProgress({
                         : task.paintPhase === "repairing"
                           ? "正在修复布局偏移"
                           : "正在补充交互",
-                    done: "已完成",
+                    done: versions.find(
+                      (v) =>
+                        v.id ===
+                        latestDescendant(versions, task.versionId ?? ""),
+                    )?.approved
+                      ? "已通过，可选择下一页"
+                      : "待你体验并通过",
                     failed: "绘制失败",
                   } as const
                 )[task.state]
@@ -140,6 +169,19 @@ export function PagePaintProgress({
                   : ""}
               </p>
             )}
+            {!!task.visualReview?.interactions?.length && (
+              <details>
+                <summary>
+                  自动点击检查（{task.visualReview.interactions.length} 个入口）
+                </summary>
+                <p>仅验证局部状态变化与弹窗关闭，不代表业务流程已通过。</p>
+                {task.visualReview.interactions.map((i, n) => (
+                  <p key={n}>
+                    {i.label}：{i.result}
+                  </p>
+                ))}
+              </details>
+            )}
             {task.visualReview?.path && (
               <button
                 onClick={() =>
@@ -169,7 +211,8 @@ export function PagePaintProgress({
                   busy ||
                   !!activity ||
                   run.state === "running" ||
-                  run.phase === "generating"
+                  run.phase === "generating" ||
+                  !!pendingPageReview(run, versions, task.captureId)
                 }
                 onClick={() => {
                   setBusy(true);
@@ -193,25 +236,30 @@ export function PagePaintProgress({
                 重新绘制此页
               </button>
             )}
-            {task.state === "failed" && (
+            {(task.state === "failed" || task.state === "pending") && (
               <button
                 disabled={
                   busy ||
                   !!activity ||
                   run.state === "running" ||
-                  run.phase === "generating"
+                  run.phase === "generating" ||
+                  !!pendingPageReview(run, versions, task.captureId)
                 }
                 onClick={() => {
                   setBusy(true);
                   setError("");
                   void desktop()
                     .discovery.generateCandidate(projectId, run.id, task.id)
-                    .then(setRun)
+                    .then((result) => {
+                      setRun(result);
+                      if (!result.prototypeError && result.prototypeVersionId)
+                        onOpen(result.prototypeVersionId);
+                    })
                     .catch((e) => setError(errorText(e)))
                     .finally(() => setBusy(false));
                 }}
               >
-                重试此页
+                {task.state === "pending" ? "开始制作此页" : "重试此页"}
               </button>
             )}
             {task.parts.length > 1 && (

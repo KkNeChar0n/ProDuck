@@ -73,8 +73,10 @@ export function SupplementPanel({
     <section aria-label="待补充列表">
       <h3>待补充列表 · {needs.filter((n) => !n.captureId).length} 项</h3>
       <p>
-        在对应项里点击后按 ⌘V
-        粘贴截图，也可以去浏览器补采页面。填完后提交，更新「原型」中的候选版本；永久记忆仍须单独审核。
+        在对应项里点击后按 ⌘V 粘贴截图，也可以去浏览器补采页面。
+        {run.manualPages
+          ? "提交后加入页面清单，请选择对应页面制作；永久记忆仍须单独审核。"
+          : "填完后提交，更新「原型」中的候选版本；永久记忆仍须单独审核。"}
       </p>
       {!needs.length && <p>当前没有记录缺失项，可直接到原型页体验。</p>}
       {needs.map((need) => (
@@ -176,7 +178,11 @@ export function SupplementPanel({
           }
         }}
       >
-        {submitting ? "正在补充原型…" : `提交 ${count} 项并补充原型`}
+        {submitting
+          ? "正在保存补充资料…"
+          : run.manualPages
+            ? `提交 ${count} 项到页面清单`
+            : `提交 ${count} 项并补充原型`}
       </button>
       <p className="muted">
         每批最多6张。图片仅在你粘贴时读取，提交前不会发送给模型。

@@ -445,7 +445,7 @@ test("visual drift gets one bounded repair and preserves the original candidate 
       f.versions,
       async (prompt) => {
         calls++;
-        if (calls === 2) assert(prompt.includes("首屏布局偏移"));
+        if (calls === 2) assert(prompt.includes("布局或交互运行错误"));
         return JSON.stringify(patch);
       },
       0,
@@ -518,4 +518,64 @@ test("stopping a hung model releases painter and ignores late response", async (
   } finally {
     f.close();
   }
+});
+
+test("manual page registration does not call the model; selected page alone is painted", async () => {
+  const f = setup(false);
+  let calls = 0;
+  try {
+    const painter = new PagePainter(
+      f.projects,
+      f.versions,
+      async () => {
+        calls++;
+        return JSON.stringify(patch);
+      },
+      0,
+    );
+    await painter.paint(
+      f.project.id,
+      f.run,
+      f.capture.id,
+      new AbortController().signal,
+      () => {},
+      true,
+    );
+    assert.equal(calls, 0);
+    assert.equal(f.run.pageTasks!.length, 1);
+    assert.equal(f.run.pageTasks![0].state, "pending");
+    assert.equal(f.versions.list(f.project.id).length, 0);
+    await painter.paint(
+      f.project.id,
+      f.run,
+      f.capture.id,
+      new AbortController().signal,
+      () => {},
+    );
+    assert.equal(calls, 1);
+    assert.equal(f.run.pageTasks![0].state, "done");
+    assert.equal(f.versions.list(f.project.id)[0].approved, false);
+  } finally {
+    f.close();
+  }
+});
+
+test("selected element stays in the bounded patch index even after many controls", () => {
+  const body = Array.from(
+    { length: 250 },
+    (_, i) => `<button data-produck-id="element-${i}">操作${i}</button>`,
+  ).join("");
+  const plan = planPageBaseline(
+    { html: `<html><body>${body}</body></html>`, text: "", structure: "[]" },
+    true,
+    false,
+    ["element-249"],
+  );
+  assert(
+    JSON.parse(plan.parts[0].input).some(
+      (e: { elementId: string }) => e.elementId === "element-249",
+    ),
+  );
+  assert(plan.template.includes("element-0"));
+  assert(plan.template.includes("element-249"));
 });

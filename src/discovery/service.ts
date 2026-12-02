@@ -113,6 +113,7 @@ export class DiscoveryService {
       run: DiscoveryRun,
       captureId: string,
       signal: AbortSignal,
+      explicit?: boolean,
     ) => Promise<void>,
   ) {
     this.memory = new UnderstandingRepository(projects);
@@ -199,7 +200,13 @@ export class DiscoveryService {
       })
       .slice(0, 50);
   }
-  async start(scope: string, goal: string, budget: number, mode?: "overview") {
+  async start(
+    scope: string,
+    goal: string,
+    budget: number,
+    mode?: "overview",
+    manualPages = false,
+  ) {
     this.projects.context(scope);
     const project = this.projects.shared(scope);
     if (this.active.has(project.id)) throw new Error("此项目已有理解任务");
@@ -220,6 +227,7 @@ export class DiscoveryService {
       url: "",
       goal,
       mode,
+      manualPages,
       phase: "collecting",
       roundSteps: 0,
       budget,
@@ -455,7 +463,9 @@ export class DiscoveryService {
             ].slice(0, 12);
           }
           if (run.mode === "overview" && this.onCapture) {
-            run.message = `正在绘制页面：${page.title}，完成后继续探索`;
+            run.message = run.manualPages
+              ? `正在登记页面：${page.title}，绘制由你逐页开始`
+              : `正在绘制页面：${page.title}，完成后继续探索`;
             save();
             try {
               await this.onCapture(scope, run, capture.id, signal);
@@ -808,8 +818,9 @@ export class DiscoveryService {
       );
       signal.throwIfAborted();
       run.phase = "ready";
-      run.message =
-        "原型已生成，可在原型页体验；缺失内容可在理解产品中粘贴截图后提交补充";
+      run.message = run.manualPages
+        ? "页面清单已就绪，请选择一页开始制作；体验通过后再手动选择下一页"
+        : "原型已生成，可在原型页体验；缺失内容可在理解产品中粘贴截图后提交补充";
     } catch (error) {
       run.phase = "ready";
       run.prototypeError = signal.aborted
@@ -841,6 +852,8 @@ export class DiscoveryService {
       : undefined;
     if (pageId && (!page || !this.onCapture))
       throw new Error("页面任务不属于当前轮次");
+    if (run.manualPages && !pageId)
+      throw new Error("请从页面清单选择一页开始制作");
     if (redraw) {
       if (!page) throw new Error("请选择需要重新绘制的页面");
       run.pageTasks!.push({
@@ -874,6 +887,7 @@ export class DiscoveryService {
               run,
               page.captureId,
               controller.signal,
+              true,
             );
           } catch (e) {
             run.prototypeError = controller.signal.aborted

@@ -1,3 +1,4 @@
+import { pendingPageReview } from "../prototypes/page-gate.js";
 import { modelUnavailable } from "../discovery/retry.js";
 import { reviewPage } from "./page-visual-review.js";
 import { PagePainter } from "../prototypes/page-painter.js";
@@ -131,6 +132,24 @@ export function registerWorkbenchIpc(
     ),
     discoveryModel(models),
     async (scope, run, signal, retryFailed = true) => {
+      if (run.manualPages) {
+        for (const captureId of run.captureIds) {
+          signal.throwIfAborted();
+          await painter.paint(
+            scope,
+            run,
+            captureId,
+            signal,
+            () => discovery.memory.saveRun(scope, run),
+            true,
+          );
+        }
+        return (
+          run.prototypeVersionId ??
+          run.pageTasks?.filter((p) => p.versionId).at(-1)?.versionId ??
+          ""
+        );
+      }
       const failures: string[] = [];
       for (const captureId of run.captureIds) {
         signal.throwIfAborted();
@@ -193,9 +212,21 @@ export function registerWorkbenchIpc(
       if (!run.prototypeVersionId) throw new Error("尚无可绘制页面");
       return run.prototypeVersionId;
     },
-    async (scope, run, captureId, signal) => {
-      await painter.paint(scope, run, captureId, signal, () =>
-        discovery.memory.saveRun(scope, run),
+    async (scope, run, captureId, signal, explicit = false) => {
+      if (explicit) {
+        const pending = pendingPageReview(run, versions.list(scope), captureId);
+        if (pending)
+          throw new Error(
+            `请先体验并通过「${pending.title}」的最新原型，再制作其他页面`,
+          );
+      }
+      await painter.paint(
+        scope,
+        run,
+        captureId,
+        signal,
+        () => discovery.memory.saveRun(scope, run),
+        run.manualPages && !explicit,
       );
     },
   );
@@ -217,6 +248,22 @@ export function registerWorkbenchIpc(
     "discovery:generate-candidate",
     (e, id: string, runId: string, pageId?: string, redraw?: boolean) => {
       trusted(e, id);
+      const run = discovery.memory.run(id, runId);
+      if (pageId) {
+        const page = run.pageTasks?.find((p) => p.id === pageId);
+        if (!page) throw new Error("页面任务不属于当前轮次");
+        const pending = pendingPageReview(
+          run,
+          versions.list(id),
+          page.captureId,
+        );
+        if (pending)
+          throw new Error(
+            `请先体验并通过「${pending.title}」的最新原型，再制作其他页面`,
+          );
+        run.manualPages = true;
+        discovery.memory.saveRun(id, run);
+      }
       return discovery.generateCandidate(id, runId, pageId, redraw);
     },
   );
@@ -271,6 +318,18 @@ export function registerWorkbenchIpc(
         };
       });
       const run = discovery.addSupplements(id, runId, prepared);
+      if (run.manualPages) {
+        for (const captureId of run.captureIds)
+          await painter.paint(
+            id,
+            run,
+            captureId,
+            new AbortController().signal,
+            () => discovery.memory.saveRun(id, run),
+            true,
+          );
+        return run;
+      }
       return discovery.generateCandidate(id, run.id);
     },
   );
@@ -286,7 +345,7 @@ export function registerWorkbenchIpc(
     "discovery:start",
     (e, id: string, goal: string, budget: number) => {
       trusted(e, id);
-      return discovery.start(id, goal, budget, "overview");
+      return discovery.start(id, goal, budget, "overview", true);
     },
   );
   ipcMain.handle(
@@ -385,6 +444,8 @@ export function registerWorkbenchIpc(
       trusted(e, id);
       const report = discovery.memory.get(id, reportId, digest, true);
       const run = discovery.memory.run(id, report.runId);
+      if (run.manualPages)
+        throw new Error("理解已保存，请从页面清单选择一页开始制作");
       if (run.pageTasks?.length) {
         const task = run.pageTasks.find(
           (p) => p.state === "done" && p.versionId,

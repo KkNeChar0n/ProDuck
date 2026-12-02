@@ -1,3 +1,7 @@
+import {
+  interactionTargets,
+  interactionClick,
+} from "../prototypes/interaction-check.js";
 import { BrowserWindow, nativeImage } from "electron";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -35,6 +39,7 @@ export async function reviewPage(
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      disableDialogs: true,
       backgroundThrottling: false,
     },
   });
@@ -54,7 +59,10 @@ export async function reviewPage(
       cb({ cancel: !d.url.startsWith("data:") }),
     );
     win.webContents.on("console-message", (_e, level, message) => {
-      if (level >= 3) warnings.push(message.slice(0, 250));
+      if (level >= 3)
+        warnings.push(
+          message.replace(/data:text\/html[^\s]*/g, "[本地原型]").slice(0, 250),
+        );
     });
     async function render(content: string) {
       const secured = content.replace(
@@ -120,15 +128,43 @@ export async function reviewPage(
         (changed / (Math.min(a.length, b.length) / 4)) * 100,
       );
     }
+    const interactions: { label: string; result: string }[] = [];
+    const targets = (await win.webContents.executeJavaScript(
+      interactionTargets,
+    )) as { index: number; label: string }[];
+    for (const target of targets) {
+      signal.throwIfAborted();
+      await render(html); // Each click starts from a clean, local candidate state.
+      try {
+        const result = await win.webContents.executeJavaScript(
+          interactionClick(target.index),
+        );
+        interactions.push({ label: target.label, result: result.result });
+      } catch (e) {
+        interactions.push({
+          label: target.label,
+          result: "点击执行失败，需修复",
+        });
+        warnings.push(String(e).slice(0, 250));
+      }
+    }
+    const interactionIssues = [...new Set(warnings)].slice(0, 3);
     const prefix = `prototypes/reviews/${taskId}`;
     atomicWrite(projectPath(workspace, `${prefix}.png`), candidate.toPNG());
     const warning =
       [...new Set([...warnings, ...layoutIssues])].slice(0, 3).join("；") ||
       undefined;
     const path = `${prefix}.html`;
-    const report = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';img-src data:"><title>页面视觉对照</title><style>body{font:15px system-ui;margin:24px;background:#f6f6f6}main{display:flex;gap:20px;align-items:start}section{min-width:0;flex:1}img{width:100%;border:1px solid #ccc}p{line-height:1.6}</style><h1>${escape(capture.title)} · 待人工核对</h1><p>同视口 ${width} × ${height}。${difference === undefined ? "原截图不可读取" : `差异像素占比 ${difference}%（不是相似度评分）`}。请对照侧栏宽度、标题、表格密度与按钮位置。自动渲染不代表交互验收通过。</p>${warning ? `<p>运行提示：${escape(warning)}</p>` : ""}<main><section><h2>采集原图</h2>${reference ? `<img src="${reference.toDataURL()}">` : "无可用截图"}</section><section><h2>候选原型</h2><img src="${candidate.toDataURL()}"></section></main></html>`;
+    const report = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';img-src data:"><title>页面视觉对照</title><style>body{font:15px system-ui;margin:24px;background:#f6f6f6}main{display:flex;gap:20px;align-items:start}section{min-width:0;flex:1}img{width:100%;border:1px solid #ccc}p{line-height:1.6}</style><h1>${escape(capture.title)} · 待人工核对</h1><p>同视口 ${width} × ${height}。${difference === undefined ? "原截图不可读取" : `差异像素占比 ${difference}%（不是相似度评分）`}。请对照侧栏宽度、标题、表格密度与按钮位置。自动渲染不代表交互验收通过。</p>${warning ? `<p>运行提示：${escape(warning)}</p>` : ""}<h2>有限交互检查（最多8个入口，不代替完整验收）</h2><ul>${interactions.map((i) => `<li>${escape(i.label)}：${escape(i.result)}</li>`).join("")}</ul><main><section><h2>采集原图</h2>${reference ? `<img src="${reference.toDataURL()}">` : "无可用截图"}</section><section><h2>候选原型</h2><img src="${candidate.toDataURL()}"></section></main></html>`;
     atomicWrite(projectPath(workspace, path), report);
-    return { path, difference, warning, layoutIssues };
+    return {
+      path,
+      difference,
+      warning,
+      layoutIssues,
+      interactions,
+      interactionIssues,
+    };
   } catch (e) {
     signal.throwIfAborted();
     return {

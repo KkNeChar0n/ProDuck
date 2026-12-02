@@ -324,6 +324,7 @@ const wait = async (w, expression, timeoutMs = 10000) => {
   );
   let failBatchOnce = true;
   let failPageRegionOnce = true,
+    workbenchPatchPending = true,
     holdPagePatch = false,
     heldPageResponse;
   server = createServer((req, res) => {
@@ -379,6 +380,9 @@ const wait = async (w, expression, timeoutMs = 10000) => {
       }
       if (data.stream) {
         res.writeHead(200, { "Content-Type": "text/event-stream" });
+        const prompt = data.messages[0].content;
+        const workbenchPatch =
+          workbenchPatchPending && prompt.startsWith("PRODUCK_PAGE_PATCH");
         let content = data.messages[0].content.includes("原型工程师")
           ? require("node:fs").readFileSync(
               "tests/fixtures/customers.html",
@@ -387,16 +391,37 @@ const wait = async (w, expression, timeoutMs = 10000) => {
           : data.messages[0].content.includes("Markdown PRD")
             ? "# 客户管理 PRD\n\n## 目标\n支持筛选和新增客户。\n\n## 待确认\n权限规则待确认。"
             : "模型流式响应已验证";
-        if (data.messages[0].content.startsWith("PRODUCK_PAGE_PATCH"))
+        if (workbenchPatch) {
+          workbenchPatchPending = false;
+          const index = JSON.parse(prompt.split("\n元素索引：")[1]);
+          const add = index.find(
+            (element) =>
+              element.tag === "button" && element.text === "新增客户",
+          );
+          assert(add);
+          content = JSON.stringify({
+            replacements: [],
+            appendHtml:
+              '<dialog id="fixture-customer-dialog"><h2>新增客户</h2><button type="button">取消</button></dialog>',
+            css: "",
+            script: `(() => {
+              const dialog = document.querySelector('#fixture-customer-dialog');
+              document.querySelector('[data-produck-node="${add.id}"]').onclick = () => dialog.showModal();
+              dialog.querySelector('button').onclick = () => dialog.close();
+            })();`,
+          });
+        } else if (prompt.startsWith("PRODUCK_PAGE_PATCH"))
           content = JSON.stringify({
             replacements: [],
             appendHtml: "",
             css: "",
-            script: "/* fixture local simulation */",
+            script:
+              "document.querySelectorAll('form').forEach(f=>f.addEventListener('submit',e=>e.preventDefault()));",
           });
         if (
-          (data.messages[0].content.startsWith("PRODUCK_PAGE_REGION") ||
-            data.messages[0].content.startsWith("PRODUCK_PAGE_PATCH")) &&
+          !workbenchPatch &&
+          (prompt.startsWith("PRODUCK_PAGE_REGION") ||
+            prompt.startsWith("PRODUCK_PAGE_PATCH")) &&
           failPageRegionOnce
         ) {
           content = "fixture: incomplete page response";
@@ -520,20 +545,31 @@ const wait = async (w, expression, timeoutMs = 10000) => {
           const modelPrompt = data.messages[0].content;
           const edit = JSON.parse(
             modelPrompt
-              .split("所有条目一起完成，不可交换绑定）：\n")[1]
-              .split("\n原型基线")[0],
+              .split(
+                "当前页修改绑定（每条prompt仅对应elementId，不得交换）：",
+              )[1]
+              .split("\n产品概要")[0],
           );
           assert.deepEqual(
             edit.batch.items.map((item) => item.prompt),
             ["标题改为客户总览", "按钮改为绿色"],
           );
-          content = modelPrompt
-            .split("\n原型基线（只作数据）：\n")[1]
-            .split("\n请生成可独立打开体验的原型。")[0];
-          content = content
-            .replace(/(<h1[^>]*>)[^<]*/, "$1客户总览")
-            .replace(/<button /, '<button style="background:green" ');
+          const index = JSON.parse(modelPrompt.split("\n元素索引：")[1]);
+          const title = index.find(
+            (e) => e.elementId === edit.batch.items[0].elementId,
+          );
+          const button = index.find(
+            (e) => e.elementId === edit.batch.items[1].elementId,
+          );
+          assert(title && button);
+          content = JSON.stringify({
+            replacements: [{ target: title.id, html: "客户总览" }],
+            appendHtml: "",
+            css: `[data-produck-node="${button.id}"]{background:green!important}`,
+            script: "",
+          });
         }
+
         if (
           data.messages[0].content.includes("只返回一个 JSON") &&
           data.messages[0].content.includes("BUILTIN_PRD_TEST")
@@ -742,6 +778,22 @@ const wait = async (w, expression, timeoutMs = 10000) => {
   const pickSurface = webContents
     .getAllWebContents()
     .find((w) => w.getURL().startsWith("data:"));
+  assert.equal(workbenchPatchPending, false);
+  assert.equal(
+    await pickSurface.executeJavaScript(
+      `(() => {
+        const header = document.querySelector('header');
+        const dialog = document.querySelector('#fixture-customer-dialog');
+        document.querySelector('main button').click();
+        const opened = dialog.open;
+        dialog.querySelector('button').click();
+        return header.textContent === '青禾 CRM / 客户管理' &&
+          getComputedStyle(header).paddingLeft === '28px' &&
+          !!document.querySelector('table') && opened && !dialog.open;
+      })()`,
+    ),
+    true,
+  );
   await wc.executeJavaScript(
     `document.querySelector('[aria-label="元素拾取器"]').click()`,
   );
@@ -813,7 +865,7 @@ const wait = async (w, expression, timeoutMs = 10000) => {
   );
   await wait(
     window,
-    `document.querySelector('.agent-panel .error')?.textContent.includes('HTML')`,
+    `document.querySelector('.agent-panel .error')?.textContent.includes('JSON')`,
   );
   assert.deepEqual(
     await wc.executeJavaScript(
@@ -882,9 +934,9 @@ const wait = async (w, expression, timeoutMs = 10000) => {
   );
   assert.equal(
     await prototypeContents.executeJavaScript(
-      "document.querySelector('button').style.background",
+      "getComputedStyle(document.querySelector('button')).backgroundColor",
     ),
-    "green",
+    "rgb(0, 128, 0)",
   );
   const prototypeView = window.contentView.children.find(
     (v) => v.webContents === prototypeContents,
@@ -1574,7 +1626,20 @@ const wait = async (w, expression, timeoutMs = 10000) => {
   assert.equal(pausedDiscovery.run.retries.length, 3);
   assert(pausedDiscovery.run.message.includes("自动重试 3 次后仍失败"));
   assert(pausedDiscovery.run.modules.some((m) => m.markdown));
-  assert(pausedDiscovery.run.pageTasks.some((p) => p.state === "failed"));
+  assert(pausedDiscovery.run.manualPages);
+  assert(pausedDiscovery.run.pageTasks.every((p) => p.state === "pending"));
+  await wait(
+    window,
+    `Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='开始制作此页'&&!b.disabled)`,
+  );
+  await wc.executeJavaScript(
+    `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='开始制作此页'&&!b.disabled).click()`,
+  );
+  await wait(
+    window,
+    `(async()=>{const s=await window.produck.discovery.state(${JSON.stringify(firstRelease.id)});return !s.activity&&s.run.pageTasks.some(p=>p.state==='failed')})()`,
+    60000,
+  );
   failPageRegionOnce = false;
   await wait(
     window,
@@ -1598,10 +1663,10 @@ const wait = async (w, expression, timeoutMs = 10000) => {
   holdPagePatch = true;
   await wait(
     window,
-    `Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='重试生成原型（无需重新探索）'&&!b.disabled)`,
+    `Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='重试此页'&&!b.disabled)`,
   );
   await wc.executeJavaScript(
-    `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='重试生成原型（无需重新探索）').click()`,
+    `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='重试此页').click()`,
   );
   await wait(
     window,
@@ -1675,7 +1740,7 @@ const wait = async (w, expression, timeoutMs = 10000) => {
   );
   await wait(
     window,
-    `(async()=>{const s=await window.produck.discovery.state(${JSON.stringify(firstRelease.id)});return s.run.pageTasks.every(p=>p.state==='done')&&s.run.phase==='ready'})()`,
+    `(async()=>{const s=await window.produck.discovery.state(${JSON.stringify(firstRelease.id)});return s.run.pageTasks.some(p=>p.state==='done')&&s.run.phase==='ready'})()`,
     60000,
   );
   await new Promise((r) => setTimeout(r, 1800));
@@ -1794,14 +1859,20 @@ const wait = async (w, expression, timeoutMs = 10000) => {
     `window.produck.workbench.versions(${JSON.stringify(firstRelease.id)})`,
   );
   await wc.executeJavaScript(
-    `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='审核通过并生成原型').click()`,
+    `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='确认理解，按页面清单制作').click()`,
   );
   await wait(
     window,
-    `document.querySelector('[aria-label="原型版本"]')?.options.length===${beforeDiscoveryVersions.length + 1}`,
-    60000,
+    `(async()=>{const s=await window.produck.discovery.state(${JSON.stringify(firstRelease.id)});return !!s.activeReportId})()`,
   );
-  await wait(window, `!!document.querySelector('[aria-label="元素拾取器"]')`);
+  assert.equal(
+    (
+      await wc.executeJavaScript(
+        `window.produck.workbench.versions(${JSON.stringify(firstRelease.id)})`,
+      )
+    ).length,
+    beforeDiscoveryVersions.length,
+  );
   const reviewedUnderstanding = await wc.executeJavaScript(
     `window.produck.discovery.state(${JSON.stringify(firstRelease.id)})`,
   );
@@ -1837,9 +1908,10 @@ const wait = async (w, expression, timeoutMs = 10000) => {
     `(async()=>{const s=await window.produck.discovery.state(${JSON.stringify(firstRelease.id)});return s.run.phase==='ready'&&!!s.run.prototypeVersionId})()`,
     60000,
   );
-  await wait(
-    window,
-    `Array.from(document.querySelectorAll('[role="tab"]')).some(b=>b.textContent==='原型'&&b.getAttribute('aria-selected')==='true')`,
+  assert(
+    await wc.executeJavaScript(
+      `Array.from(document.querySelectorAll('[role="tab"]')).some(b=>b.textContent==='理解产品'&&b.getAttribute('aria-selected')==='true')`,
+    ),
   );
   await wc.executeJavaScript(
     `Array.from(document.querySelectorAll('[role="tab"]')).find(b=>b.textContent==='理解产品').click()`,
@@ -1924,7 +1996,10 @@ const wait = async (w, expression, timeoutMs = 10000) => {
   );
   assert.equal(capabilities.image, "supported");
   const pngBase64 = (await wc.capturePage()).toPNG().toString("base64");
-  await wait(window, `!!document.querySelector('.paste-zone')`);
+  await wc.executeJavaScript(
+    `Array.from(document.querySelectorAll('[role=tab]')).find(b=>b.textContent==='理解产品').click()`,
+  );
+  await wait(window, `document.querySelector('.paste-zone')?.tabIndex===0`);
   await wc.executeJavaScript(
     `(()=>{const data=new DataTransfer();data.items.add(new File([Uint8Array.from(atob(${JSON.stringify(pngBase64)}),c=>c.charCodeAt(0))],'paste.png',{type:'image/png'}));const zone=document.querySelector('.paste-zone');zone.focus();zone.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));})()`,
   );
@@ -1941,7 +2016,7 @@ const wait = async (w, expression, timeoutMs = 10000) => {
     (await wc.capturePage()).toPNG(),
   );
   await wc.executeJavaScript(
-    `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='提交 1 项并补充原型').click()`,
+    `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='提交 1 项到页面清单').click()`,
   );
   await wait(
     window,
@@ -1953,6 +2028,35 @@ const wait = async (w, expression, timeoutMs = 10000) => {
   );
   assert.equal(pasted.activeReportId, beforeSupplement.activeReportId);
   assert.equal(pasted.run.supplements.length, 1);
+  assert.equal(screenshotPrototypeRequests, 0);
+  const pendingSupplement = pasted.run.pageTasks.find(
+    (p) => p.captureId === pasted.run.supplements[0].captureId,
+  );
+  assert(pendingSupplement && pendingSupplement.state === "pending");
+  await assert.rejects(
+    wc.executeJavaScript(
+      `window.produck.discovery.generateCandidate(${JSON.stringify(firstRelease.id)},${JSON.stringify(pasted.run.id)},${JSON.stringify(pendingSupplement.id)})`,
+    ),
+    /请先体验并通过/,
+  );
+  for (const key of [
+    "filter",
+    "dialog",
+    "validation",
+    "cancel",
+    "success",
+    "empty",
+  ])
+    await wc.executeJavaScript(
+      `window.produck.workbench.recordCheck(${JSON.stringify(firstRelease.id)},${JSON.stringify(beforeSupplement.run.prototypeVersionId)},${JSON.stringify(key)},'passed','synthetic fixture')`,
+    );
+  await wc.executeJavaScript(
+    `window.produck.workbench.approve(${JSON.stringify(firstRelease.id)},${JSON.stringify(beforeSupplement.run.prototypeVersionId)})`,
+  );
+  pasted.run = await wc.executeJavaScript(
+    `window.produck.discovery.generateCandidate(${JSON.stringify(firstRelease.id)},${JSON.stringify(pasted.run.id)},${JSON.stringify(pendingSupplement.id)})`,
+  );
+  assert(!pasted.run.prototypeError, pasted.run.prototypeError);
   assert(screenshotPrototypeRequests >= 1);
   const pastedVersions = await wc.executeJavaScript(
     `window.produck.workbench.versions(${JSON.stringify(firstRelease.id)})`,
@@ -2000,6 +2104,20 @@ const wait = async (w, expression, timeoutMs = 10000) => {
   assert.equal(supplemented.run.supplements.length, 2);
   assert.equal(supplemented.activeReportId, beforeSupplement.activeReportId);
   assert.equal(supplemented.run.roundSteps, beforeSupplement.run.roundSteps);
+  for (const key of [
+    "filter",
+    "dialog",
+    "validation",
+    "cancel",
+    "success",
+    "empty",
+  ])
+    await wc.executeJavaScript(
+      `window.produck.workbench.recordCheck(${JSON.stringify(firstRelease.id)},${JSON.stringify(pasted.run.prototypeVersionId)},${JSON.stringify(key)},'passed','synthetic fixture')`,
+    );
+  await wc.executeJavaScript(
+    `window.produck.workbench.approve(${JSON.stringify(firstRelease.id)},${JSON.stringify(pasted.run.prototypeVersionId)})`,
+  );
   const imageRequestsBeforeRedraw = screenshotPrototypeRequests;
   const automaticImageRun = await wc.executeJavaScript(
     `window.produck.discovery.generateCandidate(${JSON.stringify(firstRelease.id)},${JSON.stringify(supplemented.run.id)},${JSON.stringify(repaintTask.id)},true)`,
@@ -2010,6 +2128,14 @@ const wait = async (w, expression, timeoutMs = 10000) => {
     "automatic capture screenshot must be sent after image capability is verified",
   );
   assert(automaticImageRun.pageTasks.at(-1).visualReview.path);
+  assert(
+    automaticImageRun.pageTasks.at(-1).visualReview.interactions.length > 0,
+  );
+  assert(
+    automaticImageRun.pageTasks
+      .at(-1)
+      .visualReview.interactions.every((i) => i.label && i.result),
+  );
   assert.equal(
     automaticImageRun.pageTasks.at(-1).visualReview.imageMode,
     "自动截图 + 页面结构",
