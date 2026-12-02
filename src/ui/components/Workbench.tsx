@@ -43,6 +43,8 @@ export function Workbench({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [ready, setReady] = useState(false),
+    [runtimeIssue, setRuntimeIssue] = useState<string | null>(null),
+    [reload, setReload] = useState(0),
     [picking, setPicking] = useState(false),
     [picks, setPicks] = useState<ElementSelection[]>([]),
     [stateLabel, setStateLabel] = useState(""),
@@ -118,6 +120,7 @@ export function Workbench({
   }, [projectId, refresh]);
   useEffect(() => {
     setReady(false);
+    setRuntimeIssue(null);
     setPicks([]);
     setPicking(false);
     setComparison(null);
@@ -138,7 +141,33 @@ export function Workbench({
     return () => {
       alive = false;
     };
-  }, [projectId, selected]);
+  }, [projectId, selected, reload]);
+  useEffect(() => {
+    if (!ready || !selected) return;
+    let alive = true,
+      polling = false;
+    const poll = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const issue = await desktop().workbench.runtimeIssue(
+          projectId,
+          selected,
+        );
+        if (alive) setRuntimeIssue(issue);
+      } catch (error) {
+        if (alive) setError(errorText(error));
+      } finally {
+        polling = false;
+      }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 1000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [projectId, selected, ready]);
   useEffect(() => {
     if (!picking || !ready) return;
     let active = true;
@@ -193,6 +222,21 @@ export function Workbench({
         <p className="error" role="alert">
           {error}
         </p>
+      )}
+      {step === "draw" && runtimeIssue && (
+        <div className="error prototype-runtime-error" role="alert">
+          <strong>原型运行异常</strong>
+          <p>{runtimeIssue}</p>
+          <p>
+            页面尚未正常运行，请重新加载；若仍失败，可在调整要求中附上此错误。
+          </p>
+          <button
+            disabled={!ready || busy}
+            onClick={() => setReload((value) => value + 1)}
+          >
+            重新加载原型
+          </button>
+        </div>
       )}
       {step === "sources" && (
         <>
@@ -380,12 +424,22 @@ export function Workbench({
               {running
                 ? "正在处理"
                 : state.task.state === "succeeded"
-                  ? "任务完成"
+                  ? step === "draw"
+                    ? runtimeIssue
+                      ? "原型运行异常"
+                      : "原型已生成，待体验审核"
+                    : "任务完成"
                   : state.task.state === "cancelled"
                     ? "已停止"
                     : "未完成"}
             </strong>
-            <p>{state.task.message}</p>
+            <p>
+              {step === "draw" && state.task.state === "succeeded"
+                ? runtimeIssue
+                  ? "生成完成，但页面运行失败，请先处理上方错误。"
+                  : "请确认页面可正常操作后再通过审核。"
+                : state.task.message}
+            </p>
             {running && (
               <small>
                 模型已输出 {state.task.characters.toLocaleString()} 字符

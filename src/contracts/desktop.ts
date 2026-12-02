@@ -191,6 +191,7 @@ export interface DesktopBridge {
       batch?: import("./workbench.js").ElementPromptBatch,
     ): Promise<PrototypeVersion>;
     cancel(id: string): Promise<void>;
+    runtimeIssue(id: string, versionId: string): Promise<string | null>;
     loadPrototype(id: string, versionId: string): Promise<RestoreResult | null>;
     details(id: string, versionId: string): Promise<PrototypeDetails | null>;
     showPrototype(

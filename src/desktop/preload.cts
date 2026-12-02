@@ -194,6 +194,8 @@ contextBridge.exposeInMainWorld(
       cancel: (id: string) => ipcRenderer.invoke("prototypes:cancel", id),
       details: (id: string, versionId: string) =>
         ipcRenderer.invoke("prototypes:details", id, versionId),
+      runtimeIssue: (id: string, versionId: string) =>
+        ipcRenderer.invoke("prototypes:runtime-issue", id, versionId),
       loadPrototype: (id: string, versionId: string) =>
         ipcRenderer.invoke("prototypes:load", id, versionId),
       showPrototype: (id: string, bounds: unknown, camera?: unknown) =>

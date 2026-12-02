@@ -331,6 +331,15 @@ export function registerWorkbenchIpc(
         : [];
     },
   );
+  ipcMain.handle(
+    "prototypes:runtime-issue",
+    (e, id: string, versionId: string) => {
+      trusted(e, id);
+      return previewProject === id && previewVersion === versionId
+        ? preview.runtimeIssue()
+        : null;
+    },
+  );
   ipcMain.handle("prototypes:selection", (e, id: string) => {
     trusted(e, id);
     return previewProject === id ? preview.selection() : null;

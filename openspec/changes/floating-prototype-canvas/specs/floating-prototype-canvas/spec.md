@@ -24,3 +24,12 @@
 #### Scenario: 收起右栏
 - **WHEN** 点击右栏标题上的收起按钮
 - **THEN** 右栏隐藏、原型不重置，窗口右上角保留展开入口
+
+### Requirement: 隔离预览 Cookie 与运行错误
+系统 SHALL 为原型提供隔离的内存 Cookie，并显式展示运行错误。
+#### Scenario: 打开已有原型
+- **WHEN** 已保存原型通过 document.cookie 或 js-cookie 读写 Cookie
+- **THEN** 不因 data: 限制抛错，支持读取、更新和到期删除，且不访问真实浏览器 Cookie
+#### Scenario: 原型运行失败
+- **WHEN** 原型脚本出现运行错误
+- **THEN** 右侧显示原因和重新加载入口，生成成功不得表示为页面可用

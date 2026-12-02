@@ -1,3 +1,7 @@
+import {
+  previewCookieBootstrap,
+  previewRuntimeBootstrap,
+} from "../prototypes/preview-environment.js";
 import { validCamera } from "../prototypes/canvas-camera.js";
 import { prototypeCsp } from "../prototypes/policy.js";
 import { fileURLToPath } from "node:url";
@@ -71,7 +75,7 @@ export class PrototypeSurface {
     if (!win || win.isDestroyed()) throw new Error("窗口已关闭");
     const host = win.webContents;
     const partition = `produck-preview-${randomUUID()}`;
-    const document = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"></head><body>${html}</body></html>`;
+    const document = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"><script>${previewCookieBootstrap}${previewRuntimeBootstrap}</script></head><body>${html}</body></html>`;
     const preload = fileURLToPath(
       new URL("./preview-preload.cjs", import.meta.url),
     );
@@ -196,6 +200,14 @@ export class PrototypeSurface {
     throw new Error("页面尚未绘制完成，请稍后重试保存截图");
   }
 
+  async runtimeIssue(): Promise<string | null> {
+    if (!this.view || this.view.webContents.isDestroyed()) return null;
+    return this.view.webContents.executeJavaScriptInIsolatedWorld(999, [
+      {
+        code: "document.getElementById('produck-runtime-issue')?.getAttribute('content')?.slice(0,2000) || (document.getElementById('produck-notice')?.hidden === false ? document.getElementById('produck-notice').textContent.slice(0,2000) : null)",
+      },
+    ]);
+  }
   async selectionMode(enabled: boolean) {
     if (!this.view) throw new Error("请先加载原型");
     await this.view.webContents.executeJavaScriptInIsolatedWorld(999, [

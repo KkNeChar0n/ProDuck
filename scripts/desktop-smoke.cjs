@@ -33,7 +33,7 @@ writeFileSync(
   join(input, "public/logo.svg"),
   '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="18" fill="#aacc88"/></svg>',
 );
-const page = `<template><section><h1>客户管理</h1><button id="add" @click="open=true">新建客户</button><p v-for="item in items" :key="item.id">{{item.name}}</p><dialog :open="open"><label>名称<input id="name" v-model="name"></label><button id="save" @click="save">保存</button><button @click="open=false">取消</button></dialog></section></template><script setup>import {ref,onMounted} from 'vue';import axios from 'axios';const items=ref([]),name=ref(''),open=ref(false);onMounted(async()=>{items.value=(await axios.get('/items')).data});async function save(){items.value.push((await axios.post('/items',{name:name.value})).data);open.value=false}</script><style scoped>h1{font-size:24px}dialog{position:fixed;top:25%;border:1px solid #ccd;border-radius:12px;padding:30px}label{display:block;margin-bottom:20px}</style>`;
+const page = `<template><section><h1>客户管理</h1><button id="add" @click="open=true">新建客户</button><p v-for="item in items" :key="item.id">{{item.name}}</p><dialog :open="open"><label>名称<input id="name" v-model="name"></label><button id="save" @click="save">保存</button><button @click="open=false">取消</button></dialog></section></template><script setup>import {ref,onMounted} from 'vue';import axios from 'axios';import Cookies from 'js-cookie';if(Cookies.get('preview-user')!==undefined)throw new Error('cookie leaked across previews');Cookies.set('preview-user','mock-only');if(Cookies.get('preview-user')!=='mock-only')throw new Error('cookie write failed');Cookies.remove('preview-user');if(Cookies.get('preview-user')!==undefined)throw new Error('cookie remove failed');const items=ref([]),name=ref(''),open=ref(false);onMounted(async()=>{items.value=(await axios.get('/items')).data});async function save(){items.value.push((await axios.post('/items',{name:name.value})).data);open.value=false}</script><style scoped>h1{font-size:24px}dialog{position:fixed;top:25%;border:1px solid #ccd;border-radius:12px;padding:30px}label{display:block;margin-bottom:20px}</style>`;
 writeFileSync(join(input, "src/views/Customers.vue"), page);
 writeFileSync(
   join(input, "src/views/Reports.vue"),
@@ -617,6 +617,40 @@ async function wait(check, label = "condition") {
   writeFileSync(
     "docs/verification/floating-canvas-preview.png",
     (await preview().capturePage()).toPNG(),
+  );
+  await preview().executeJavaScript(
+    "setTimeout(()=>{throw new Error('fixture runtime failure')},0)",
+  );
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "document.querySelector('.prototype-runtime-error')?.textContent.includes('fixture runtime failure')",
+      ),
+    "runtime failure reaches sidebar",
+  );
+  await preview().executeJavaScript(
+    "window.dispatchEvent(new CustomEvent('produck-runtime-note',{detail:'fixture Vue runtime failure'}))",
+  );
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "document.querySelector('.prototype-runtime-error')?.textContent.includes('fixture Vue runtime failure')",
+      ),
+    "Vue runtime error reaches sidebar",
+  );
+  await wc.executeJavaScript(
+    "document.querySelector('.prototype-runtime-error button').click()",
+  );
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "!document.querySelector('.prototype-artboard>p') && !document.querySelector('.prototype-runtime-error')",
+      ),
+    "reload clears runtime failure",
+  );
+  await wait(
+    () => preview()?.executeJavaScript("!!document.querySelector('#add')"),
+    "cookie dependent page reloads",
   );
   await wc.executeJavaScript(
     "Array.from(document.querySelectorAll('.source-steps button')).find(b=>b.textContent.includes('交接资料')).click()",
