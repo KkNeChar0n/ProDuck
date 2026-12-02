@@ -3,8 +3,7 @@ import { prototypeCsp } from "../prototypes/policy.js";
 import { fileURLToPath } from "node:url";
 import type { PreviewState, RestoreResult } from "../contracts/workbench.js";
 import {
-  View,
-  WebContentsView,
+  type WebContents,
   ipcMain,
   type BrowserWindow,
   type IpcMainEvent,
@@ -16,13 +15,12 @@ import type {
   CanvasGesture,
 } from "../contracts/workbench.js";
 export class PrototypeSurface {
-  private view: WebContentsView | null = null;
-  private attached = false;
-  private container: View | null = null;
+  private view: { webContents: WebContents } | null = null;
+  private pending?: () => void;
+  private detachGuard?: () => void;
   private camera?: CanvasCamera;
   private clip?: SurfaceBounds;
   private dragging = false;
-  private sourceWidth?: number;
   constructor(private getWindow: () => BrowserWindow | null) {
     ipcMain.on("preview:canvas-gesture", this.gesture);
   }
@@ -63,81 +61,141 @@ export class PrototypeSurface {
   };
   dispose() {
     this.close();
+    this.detachGuard?.();
     ipcMain.removeListener("preview:canvas-gesture", this.gesture);
   }
 
   async load(html: string, viewport?: { width: number; height: number }) {
     this.close();
-    this.sourceWidth =
-      viewport && Number.isFinite(viewport.width) && viewport.width >= 320
-        ? viewport.width
-        : undefined;
-    const view = new WebContentsView({
-      webPreferences: {
-        preload: fileURLToPath(
-          new URL("./preview-preload.cjs", import.meta.url),
-        ),
-        partition: `produck-preview-${randomUUID()}`,
-        sandbox: true,
-        nodeIntegration: false,
-        contextIsolation: true,
-      },
-    });
-    this.view = view;
-    view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    view.webContents.on("will-navigate", (e) => e.preventDefault());
-    view.webContents.on("will-redirect", (e) => e.preventDefault());
-    view.webContents.session.setPermissionRequestHandler((_w, _p, cb) =>
-      cb(false),
-    );
-    view.webContents.session.on("will-download", (e) => e.preventDefault());
-    view.webContents.session.webRequest.onBeforeRequest(
-      { urls: ["<all_urls>"] },
-      (details, callback) =>
-        callback({
-          cancel:
-            !details.url.startsWith("data:") &&
-            !details.url.startsWith("about:"),
-        }),
-    );
-    // The policy is parsed before any generated markup or script.
+    const win = this.getWindow();
+    if (!win || win.isDestroyed()) throw new Error("窗口已关闭");
+    const host = win.webContents;
+    const partition = `produck-preview-${randomUUID()}`;
     const document = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"></head><body>${html}</body></html>`;
-    await view.webContents.loadURL(
-      "data:text/html;charset=utf-8," + encodeURIComponent(document),
+    const preload = fileURLToPath(
+      new URL("./preview-preload.cjs", import.meta.url),
     );
+    await new Promise<void>((resolve, reject) => {
+      let accepted = false,
+        settled = false;
+      const cleanup = () => {
+        clearTimeout(timeout);
+        host.removeListener("did-attach-webview", attached);
+        this.pending = undefined;
+      };
+      const fail = (error: Error) => {
+        if (settled) return;
+        settled = true;
+        accepted = true;
+        cleanup();
+        reject(error);
+      };
+      const guard = (
+        event: Electron.Event,
+        preferences: Electron.WebPreferences,
+        params: Record<string, string>,
+      ) => {
+        if (
+          accepted ||
+          params.partition !== partition ||
+          params.src !== "about:blank"
+        ) {
+          event.preventDefault();
+          return;
+        }
+        accepted = true;
+        Object.assign(preferences, {
+          preload,
+          sandbox: true,
+          nodeIntegration: false,
+          nodeIntegrationInSubFrames: false,
+          nodeIntegrationInWorker: false,
+          contextIsolation: true,
+          webSecurity: true,
+          webviewTag: false,
+        });
+      };
+      const attached = (_event: Electron.Event, guest: WebContents) => {
+        if (!accepted) {
+          guest.close();
+          return;
+        }
+        this.view = { webContents: guest };
+        guest.setBackgroundThrottling(false);
+        guest.setWindowOpenHandler(() => ({ action: "deny" }));
+        guest.on("will-navigate", (e) => e.preventDefault());
+        guest.on("will-redirect", (e) => e.preventDefault());
+        guest.session.setPermissionRequestHandler((_w, _p, cb) => cb(false));
+        guest.session.on("will-download", (e) => e.preventDefault());
+        guest.session.webRequest.onBeforeRequest(
+          { urls: ["<all_urls>"] },
+          (details, callback) =>
+            callback({
+              cancel:
+                !details.url.startsWith("data:") &&
+                !details.url.startsWith("about:"),
+            }),
+        );
+        void guest
+          .loadURL(
+            "data:text/html;charset=utf-8," + encodeURIComponent(document),
+          )
+          .then(
+            () => {
+              if (settled) return;
+              settled = true;
+              cleanup();
+              resolve();
+            },
+            (e) => fail(e),
+          );
+      };
+      const timeout = setTimeout(
+        () => fail(new Error("原型画布载入超时，请重新打开页面")),
+        15000,
+      );
+      this.pending = () => fail(new Error("原型加载已取消"));
+      this.detachGuard?.();
+      this.detachGuard = () =>
+        host.removeListener("will-attach-webview", guard);
+      host.on("will-attach-webview", guard);
+      host.on("did-attach-webview", attached);
+      host.send("preview:mount", {
+        partition,
+        width: viewport?.width ?? 1440,
+        height: viewport?.height ?? 900,
+      });
+    });
   }
   async snapshot() {
     const view = this.view;
     if (!view) throw new Error("请先加载原型");
     await this.selectionMode(false);
-    const bounds = view.getBounds(),
-      zoom = view.webContents.getZoomFactor(),
-      camera = this.camera;
-    try {
-      if (camera) {
-        view.webContents.setZoomFactor(1);
-        view.setBounds({
-          ...bounds,
-          width: camera.width,
-          height: camera.height,
+    const text = await view.webContents.executeJavaScript(
+      "document.body.innerText.slice(0,18000)",
+    );
+    // Guest frame submission can lag DOM readiness, especially just after a reload.
+    // Bound the wait, including hidden-workbench captures, instead of hanging on RAF.
+    await view.webContents.executeJavaScript(
+      "new Promise(r=>{const t=setTimeout(r,300);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(t);r()}))})",
+    );
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const image = await view.webContents.capturePage(undefined, {
+          stayHidden: true,
+          stayAwake: true,
         });
-        await view.webContents.executeJavaScript(
-          "new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))",
-        );
+        if (!image.isEmpty()) return { text, png: image.toPNG() };
+      } catch (error) {
+        if (view.webContents.isDestroyed())
+          throw new Error("原型已关闭，请重新打开页面");
+        if (!String(error).includes("UnknownVizError")) throw error;
       }
-      const text = await view.webContents.executeJavaScript(
-        "document.body.innerText.slice(0,18000)",
-      );
-      const image = await view.webContents.capturePage();
-      if (image.isEmpty()) throw new Error("页面尚未绘制完成");
-      return { text, png: image.toPNG() };
-    } finally {
-      if (!view.webContents.isDestroyed()) {
-        view.webContents.setZoomFactor(zoom);
-        view.setBounds(bounds);
-      }
+      await new Promise((r) => setTimeout(r, 100 * (attempt + 1)));
     }
+    throw new Error("页面尚未绘制完成，请稍后重试保存截图");
   }
+
   async selectionMode(enabled: boolean) {
     if (!this.view) throw new Error("请先加载原型");
     await this.view.webContents.executeJavaScriptInIsolatedWorld(999, [
@@ -183,62 +241,27 @@ export class PrototypeSurface {
     )
       throw new Error("预览区域无效");
     if (camera && !validCamera(camera)) throw new Error("画布相机参数无效");
-    const size = win.getContentBounds(),
-      x = Math.max(0, Math.round(bounds.x)),
-      y = Math.max(0, Math.round(bounds.y));
-    if (!this.container) {
-      this.container = new View();
-      this.container.addChildView(view);
-    }
-    if (!this.attached) {
-      win.contentView.addChildView(this.container);
-      this.attached = true;
-    }
-    this.container.setBounds({
-      x,
-      y,
-      width: Math.max(0, Math.min(Math.round(bounds.width), size.width - x)),
-      height: Math.max(0, Math.min(Math.round(bounds.height), size.height - y)),
-    });
     this.camera = camera;
-    this.clip = { ...bounds, x, y };
-    if (camera) {
-      view.webContents.setZoomFactor(camera.zoom);
-      view.setBounds({
-        x: Math.round(camera.x),
-        y: Math.round(camera.y),
-        width: Math.round(camera.width * camera.zoom),
-        height: Math.round(camera.height * camera.zoom),
-      });
-      if (this.dragging !== camera.dragging) {
-        this.dragging = camera.dragging;
-        view.webContents.send("canvas:drag-mode", camera.dragging);
-      }
-    } else {
-      const zoom = this.sourceWidth
-        ? Math.max(0.1, Math.min(1, bounds.width / this.sourceWidth))
-        : 1;
-      view.webContents.setZoomFactor(zoom);
-      view.setBounds({
-        x: 0,
-        y: 0,
-        width: Math.round(bounds.width),
-        height: Math.round(bounds.height),
-      });
+    this.clip = bounds;
+    win.webContents.send("preview:layout", { bounds, camera });
+    if (camera && this.dragging !== camera.dragging) {
+      this.dragging = camera.dragging;
+      view.webContents.send("canvas:drag-mode", camera.dragging);
     }
   }
+
   hide() {
     const win = this.getWindow();
-    if (win && !win.isDestroyed() && this.container && this.attached)
-      win.contentView.removeChildView(this.container);
-    this.attached = false;
+    if (win && !win.isDestroyed()) win.webContents.send("preview:hide");
   }
   close() {
+    this.pending?.();
     this.hide();
     if (this.view && !this.view.webContents.isDestroyed())
       this.view.webContents.close();
     this.view = null;
-    this.container = null;
+    const win = this.getWindow();
+    if (win && !win.isDestroyed()) win.webContents.send("preview:unmount");
     this.camera = undefined;
     this.clip = undefined;
     this.dragging = false;

@@ -143,6 +143,7 @@ async function wait(check, label = "condition") {
     height: 960,
     show: true,
     webPreferences: {
+      webviewTag: true,
       preload: join(applicationRoot, "dist/desktop/preload.cjs"),
       sandbox: true,
       nodeIntegration: false,
@@ -292,6 +293,20 @@ async function wait(check, label = "condition") {
     ),
     true,
   );
+  assert.equal(
+    await preview().executeJavaScript(
+      "typeof require + ':' + typeof window.produck",
+    ),
+    "undefined:undefined",
+    "guest has no Node or host API",
+  );
+  const preferences = preview().getLastWebPreferences();
+  assert(
+    preferences.sandbox &&
+      preferences.contextIsolation &&
+      !preferences.nodeIntegration &&
+      !preferences.webviewTag,
+  );
   const blocked = await invoke("sourceProject.generate", id, otherId);
   assert.equal(blocked.task.state, "failed");
   assert.match(blocked.task.message, /上一页/);
@@ -328,6 +343,8 @@ async function wait(check, label = "condition") {
   );
   await invoke("workbench.approve", id, edited.id);
   await invoke("documents.saveState", id, edited.id, "列表");
+  await invoke("workbench.hide");
+  await invoke("documents.saveState", id, edited.id, "隐藏画布截图");
   const screenshots = await invoke("documents.states", id);
   const doc = await invoke(
     "documents.generate",
@@ -399,22 +416,26 @@ async function wait(check, label = "condition") {
   );
   const logicalWidth = await preview().executeJavaScript("innerWidth");
   assert(Math.abs(logicalWidth - 1440) <= 3, "fixed logical viewport");
-  const zoomBefore = preview().getZoomFactor();
+  const canvasZoom = () =>
+    wc.executeJavaScript(
+      "Number(document.querySelector('.prototype-artboard').dataset.zoom)",
+    );
+  const zoomBefore = await canvasZoom();
   await wc.executeJavaScript(
     "document.querySelector('[aria-label=放大画布]').click()",
   );
-  await wait(() => preview().getZoomFactor() > zoomBefore, "zoom");
+  await wait(async () => (await canvasZoom()) > zoomBefore, "zoom");
   assert(
     Math.abs(
       (await preview().executeJavaScript("innerWidth")) - logicalWidth,
     ) <= 3,
     "zoom does not reflow",
   );
-  const container = () =>
-    window.contentView.children.find((v) =>
-      v.children.some((child) => child.webContents === preview()),
+  const guestRect = () =>
+    wc.executeJavaScript(
+      "(()=>{const r=document.querySelector('webview').getBoundingClientRect();return {x:r.x,width:r.width,right:r.right}})()",
     );
-  const clipBefore = container().getBounds();
+  const beforeGuest = await guestRect();
   const canvasBefore = await wc.executeJavaScript(
     "document.querySelector('.prototype-canvas').getBoundingClientRect().width",
   );
@@ -425,7 +446,10 @@ async function wait(check, label = "condition") {
     "document.querySelector('[aria-label=收起导航]').click()",
   );
   await wait(
-    () => container().getBounds().width > clipBefore.width + 150,
+    () =>
+      wc.executeJavaScript(
+        "document.querySelector('.sidebar').getBoundingClientRect().width === 0",
+      ),
     "floating toolbar reveals canvas",
   );
   assert.equal(
@@ -440,11 +464,37 @@ async function wait(check, label = "condition") {
     ),
     artboardX,
   );
-  const c = container().getBounds(),
-    panel = await wc.executeJavaScript(
-      "(()=>{const r=document.querySelector('.agent-panel').getBoundingClientRect();return {left:r.left,top:r.top}})()",
-    );
-  assert(c.x + c.width <= panel.left, "native clip cannot cover AI toolbar");
+  assert.deepEqual(
+    await guestRect(),
+    beforeGuest,
+    "collapse leaves whole guest unchanged",
+  );
+  await wc.executeJavaScript(
+    "document.querySelector('[aria-label=收起右侧工具栏]').click()",
+  );
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "document.querySelector('.agent-panel').getBoundingClientRect().width === 0",
+      ),
+    "right toolbar collapses",
+  );
+  assert.deepEqual(await guestRect(), beforeGuest);
+  await wc.executeJavaScript(
+    `document.querySelector('[aria-label="展开 AI 工具栏"]').click()`,
+  );
+  // Full-size prototype crosses behind the toolbar, whose DOM layer wins hit testing.
+  await wc.executeJavaScript(
+    "Array.from(document.querySelectorAll('.canvas-controls button')).find(b=>b.textContent==='100%').click()",
+  );
+  await new Promise((r) => setTimeout(r, 100));
+  assert(
+    await wc.executeJavaScript(
+      `(()=>{const panel=document.querySelector('.agent-panel').getBoundingClientRect(); const guest=document.querySelector('webview').getBoundingClientRect();return guest.right>panel.left && !!document.elementFromPoint(panel.left+20,panel.top+20)?.closest('.agent-panel')})()`,
+    ),
+    "toolbar overlays full canvas guest",
+  );
+
   await wc.executeJavaScript(
     "document.querySelector('[aria-label=拖动画布]').click()",
   );
@@ -523,6 +573,43 @@ async function wait(check, label = "condition") {
   );
   await new Promise((r) => setTimeout(r, 200));
   mkdirSync("docs/verification", { recursive: true });
+  await wc.executeJavaScript(
+    "Array.from(document.querySelectorAll('.canvas-controls button')).find(b=>b.textContent==='100%').click()",
+  );
+  await new Promise((r) => setTimeout(r, 150));
+  writeFileSync(
+    "docs/verification/canvas-toolbar-overlap.png",
+    (await window.capturePage()).toPNG(),
+  );
+  const collapsePoint = await wc.executeJavaScript(
+    `(()=>{const r=document.querySelector('[aria-label="收起右侧工具栏"]').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`,
+  );
+  wc.sendInputEvent({
+    type: "mouseDown",
+    button: "left",
+    clickCount: 1,
+    ...collapsePoint,
+  });
+  wc.sendInputEvent({
+    type: "mouseUp",
+    button: "left",
+    clickCount: 1,
+    ...collapsePoint,
+  });
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "document.querySelector('.agent-panel').getBoundingClientRect().width === 0",
+      ),
+    "toolbar receives real click above prototype",
+  );
+  await wc.executeJavaScript(
+    `document.querySelector('[aria-label="展开 AI 工具栏"]').click()`,
+  );
+  await wc.executeJavaScript(
+    "Array.from(document.querySelectorAll('.canvas-controls button')).find(b=>b.textContent==='适应画布').click()",
+  );
+  await new Promise((r) => setTimeout(r, 150));
   writeFileSync(
     "docs/verification/floating-canvas-shell.png",
     (await window.capturePage()).toPNG(),

@@ -1736,3 +1736,17 @@ dialog::backdrop {
 .prototype-canvas .canvas-start {
   left: var(--canvas-center, 50%);
 }
+.panel-collapse {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.panel-collapse:hover {
+  background: var(--paper);
+  color: var(--ink);
+}

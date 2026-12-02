@@ -21,6 +21,7 @@ function createWindow() {
     title: "Produck",
     backgroundColor: "#f6f4ec",
     webPreferences: {
+      webviewTag: true,
       preload: join(here, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,

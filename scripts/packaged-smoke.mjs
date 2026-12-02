@@ -78,6 +78,7 @@ try {
     "source-workbench.png",
     "source-preview.png",
     "floating-canvas-shell.png",
+    "canvas-toolbar-overlap.png",
     "floating-canvas-preview.png",
     "handoff-step.png",
   ]) {

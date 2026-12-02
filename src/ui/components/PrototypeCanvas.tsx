@@ -94,12 +94,12 @@ export function PrototypeCanvas({
       .workbench.showPrototype(
         projectId,
         {
-          x: box.left + area.x,
-          y: box.top + area.y,
-          width: area.width,
-          height: area.height,
+          x: box.left,
+          y: box.top,
+          width: box.width,
+          height: box.height,
         },
-        { ...c, x: c.x - area.x, y: c.y - area.y },
+        c,
       )
       .catch((e) => onError(errorText(e)));
   }, [projectId, ready, visible, measure, onError]);

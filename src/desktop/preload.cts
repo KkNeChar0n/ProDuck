@@ -250,3 +250,65 @@ contextBridge.exposeInMainWorld(
     },
   }),
 );
+
+// Guest is created only in the isolated host world. Prototype scripts receive no
+// host API or webview handle. The main process validates each attachment.
+let prototypeGuest: Electron.WebviewTag | null = null;
+let prototypeLayer: HTMLDivElement | null = null;
+const unmountPrototype = () => {
+  prototypeLayer?.remove();
+  prototypeLayer = null;
+  prototypeGuest = null;
+};
+ipcRenderer.on("preview:unmount", unmountPrototype);
+ipcRenderer.on("preview:mount", (_event, { partition, width, height }) => {
+  unmountPrototype();
+  const layer = document.createElement("div");
+  layer.className = "prototype-guest-layer";
+  Object.assign(layer.style, {
+    position: "fixed",
+    overflow: "hidden",
+    pointerEvents: "none",
+    zIndex: "1",
+    opacity: "0",
+    inset: "0",
+  });
+  const guest = document.createElement("webview") as Electron.WebviewTag;
+  guest.setAttribute("partition", partition);
+  guest.setAttribute("src", "about:blank");
+  Object.assign(guest.style, {
+    display: "flex",
+    position: "absolute",
+    left: "0",
+    top: "0",
+    width: `${width}px`,
+    height: `${height}px`,
+    transformOrigin: "0 0",
+    pointerEvents: "none",
+  });
+  layer.appendChild(guest);
+  document.body.appendChild(layer);
+  prototypeLayer = layer;
+  prototypeGuest = guest;
+});
+ipcRenderer.on("preview:hide", () => {
+  if (prototypeLayer) prototypeLayer.style.opacity = "0";
+  if (prototypeGuest) prototypeGuest.style.pointerEvents = "none";
+});
+ipcRenderer.on("preview:layout", (_event, { bounds, camera }) => {
+  if (!prototypeLayer || !prototypeGuest) return;
+  Object.assign(prototypeLayer.style, {
+    inset: "auto",
+    left: `${bounds.x}px`,
+    top: `${bounds.y}px`,
+    width: `${bounds.width}px`,
+    height: `${bounds.height}px`,
+    opacity: "1",
+  });
+  Object.assign(prototypeGuest.style, {
+    pointerEvents: "auto",
+    width: `${camera?.width ?? bounds.width}px`,
+    height: `${camera?.height ?? bounds.height}px`,
+    transform: `translate(${camera?.x ?? 0}px, ${camera?.y ?? 0}px) scale(${camera?.zoom ?? 1})`,
+  });
+});

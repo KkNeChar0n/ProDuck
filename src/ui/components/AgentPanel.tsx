@@ -15,11 +15,13 @@ export function AgentPanel({
   onSettings,
   prototypeContext,
   workflowStep,
+  onCollapse,
 }: {
   project?: Project;
   onSettings: () => void;
   prototypeContext?: PrototypeContext | null;
   workflowStep?: WorkbenchStep;
+  onCollapse?: () => void;
 }) {
   const [hasWork, setHasWork] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]),
@@ -146,6 +148,16 @@ export function AgentPanel({
           <strong>Produck</strong>
         </div>
         <span className="muted">与你一起完成</span>
+        {onCollapse && (
+          <button
+            className="panel-collapse"
+            aria-label="收起右侧工具栏"
+            title="收起右侧工具栏"
+            onClick={onCollapse}
+          >
+            ⇥
+          </button>
+        )}
       </header>
       <div className="messages" aria-live="polite">
         <div id="workbench-controls" />

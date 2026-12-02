@@ -372,6 +372,9 @@ export function App() {
         )}
       </main>
       <AgentPanel
+        onCollapse={
+          view === "workbench" ? () => setRightCollapsed(true) : undefined
+        }
         key={release?.id ?? "empty"}
         project={contextProject}
         onSettings={() => setView("settings")}
