@@ -33,7 +33,7 @@ writeFileSync(
   join(input, "public/logo.svg"),
   '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="18" fill="#aacc88"/></svg>',
 );
-const page = `<template><section><h1>客户管理</h1><button id="add" @click="open=true">新建客户</button><p v-for="item in items" :key="item.id">{{item.name}}</p><dialog :open="open"><label>名称<input id="name" v-model="name"></label><button id="save" @click="save">保存</button><button @click="open=false">取消</button></dialog></section></template><script setup>import {ref,onMounted} from 'vue';import axios from 'axios';import Cookies from 'js-cookie';if(Cookies.get('preview-user')!==undefined)throw new Error('cookie leaked across previews');Cookies.set('preview-user','mock-only');if(Cookies.get('preview-user')!=='mock-only')throw new Error('cookie write failed');Cookies.remove('preview-user');if(Cookies.get('preview-user')!==undefined)throw new Error('cookie remove failed');const items=ref([]),name=ref(''),open=ref(false);onMounted(async()=>{items.value=(await axios.get('/items')).data});async function save(){items.value.push((await axios.post('/items',{name:name.value})).data);open.value=false}</script><style scoped>h1{font-size:24px}dialog{position:fixed;top:25%;border:1px solid #ccd;border-radius:12px;padding:30px}label{display:block;margin-bottom:20px}</style>`;
+const page = `<template><section><h1>客户管理</h1><button id="add" @click="open=true">新建客户</button><p v-for="item in items" :key="item.id">{{item.name}}</p><dialog :open="open"><label>名称<input id="name" v-model="name"></label><button id="save" @click="save">保存</button><button @click="open=false">取消</button></dialog><form id="offline-form" @submit.prevent="advance"><input id="offline-email" type="email" required v-model="offlineEmail"><button id="offline-next">下一步</button></form><p id="offline-error">{{offlineError}}</p><p id="offline-step">{{offlineStep}}</p></section></template><script setup>import {ref,onMounted} from 'vue';import axios from 'axios';import Cookies from 'js-cookie';if(Cookies.get('preview-user')!==undefined)throw new Error('cookie leaked across previews');Cookies.set('preview-user','mock-only');if(Cookies.get('preview-user')!=='mock-only')throw new Error('cookie write failed');Cookies.remove('preview-user');if(Cookies.get('preview-user')!==undefined)throw new Error('cookie remove failed');const offlineEmail=ref(''),offlineError=ref(''),offlineStep=ref(1);async function advance(){if(offlineEmail.value==='blocked@example.com'){offlineError.value='该邮箱不允许提交';return}await axios.post('/offline-submit-not-configured',{email:offlineEmail.value});offlineStep.value=2}const items=ref([]),name=ref(''),open=ref(false);onMounted(async()=>{items.value=(await axios.get('/items')).data});async function save(){items.value.push((await axios.post('/items',{name:name.value})).data);open.value=false}</script><style scoped>h1{font-size:24px}dialog{position:fixed;top:25%;border:1px solid #ccd;border-radius:12px;padding:30px}label{display:block;margin-bottom:20px}</style>`;
 writeFileSync(join(input, "src/views/Customers.vue"), page);
 writeFileSync(
   join(input, "src/views/Reports.vue"),
@@ -252,6 +252,43 @@ async function wait(check, label = "condition") {
   result = await invoke("sourceProject.generate", id, pageId);
   assert.equal(result.task.state, "succeeded", result.task.message);
   const version = result.candidates[pageId];
+  const { SourceProjectService } = await import(
+    join(applicationRoot, "dist/source-project/service.js")
+  );
+  const { PrototypeRepository } = await import(
+    join(applicationRoot, "dist/prototypes/repository.js")
+  );
+  const legacyRepo = new PrototypeRepository(db, projects);
+  const savedRead = legacyRepo.read.bind(legacyRepo),
+    originalHtml = savedRead(id, version);
+  const legacyDetails = legacyRepo.details(id, version);
+  legacyRepo.details = () => legacyDetails;
+  legacyRepo.read = (scope, versionId) =>
+    savedRead(scope, versionId).replace(
+      'id="produck-offline-banner"',
+      'id="legacy-banner"',
+    );
+  const beforeUpgradeRequests = requestCount;
+  const legacyPreview = await new SourceProjectService(
+    projects,
+    legacyRepo,
+    models,
+  ).previewHtml(id, version);
+  assert(
+    legacyPreview.includes('id="produck-offline-banner"'),
+    "legacy source preview gets offline layer",
+  );
+  assert.equal(
+    requestCount,
+    beforeUpgradeRequests,
+    "upgrade makes no model requests",
+  );
+  assert.equal(
+    savedRead(id, version),
+    originalHtml,
+    "upgrade preserves original artifact",
+  );
+
   await wc.executeJavaScript(
     "Array.from(document.querySelectorAll('.source-steps button')).find(b=>b.textContent.includes('绘制原型')).click()",
   );
@@ -303,11 +340,59 @@ async function wait(check, label = "condition") {
       ),
     "mock save",
   );
+  assert(
+    await preview().executeJavaScript(
+      "fetch('https://example.com/not-connected',{method:'POST',body:JSON.stringify({name:'demo'})}).then(r=>r.json()).then(r=>r.success===true&&r.data.name==='demo')",
+    ),
+    "fetch stays local and succeeds without backend",
+  );
+  assert(
+    await preview().executeJavaScript(
+      "(()=>{document.querySelector('#offline-form').requestSubmit();return !document.querySelector('#offline-form').checkValidity() && document.querySelector('#offline-step').textContent==='1'})()",
+    ),
+    "required validation prevents next step",
+  );
+  await preview().executeJavaScript(
+    "(()=>{const input=document.querySelector('#offline-email');input.value='not-an-email';input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#offline-form').requestSubmit()})()",
+  );
   assert.equal(
     await preview().executeJavaScript(
-      "fetch('https://example.com').then(()=>false).catch(()=>true)",
+      "document.querySelector('#offline-step').textContent",
     ),
-    true,
+    "1",
+    "email format still validated",
+  );
+  await preview().executeJavaScript(
+    "(()=>{const input=document.querySelector('#offline-email');input.value='blocked@example.com';input.dispatchEvent(new Event('input',{bubbles:true}))})()",
+  );
+  await preview().executeJavaScript(
+    "document.querySelector('#offline-form').requestSubmit()",
+  );
+  await wait(
+    () =>
+      preview().executeJavaScript(
+        "document.querySelector('#offline-error').textContent.includes('不允许')",
+      ),
+    "custom frontend validation still runs",
+  );
+  assert.equal(
+    await preview().executeJavaScript(
+      "document.querySelector('#offline-step').textContent",
+    ),
+    "1",
+  );
+  await preview().executeJavaScript(
+    "(()=>{const input=document.querySelector('#offline-email');input.value='valid@example.com';input.dispatchEvent(new Event('input',{bubbles:true}))})()",
+  );
+  await preview().executeJavaScript(
+    "document.querySelector('#offline-form').requestSubmit()",
+  );
+  await wait(
+    () =>
+      preview().executeJavaScript(
+        "document.querySelector('#offline-step').textContent==='2'",
+      ),
+    "valid input advances via unconfigured local API",
   );
   assert.equal(
     await preview().executeJavaScript(

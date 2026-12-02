@@ -413,7 +413,7 @@ export function registerWorkbenchIpc(
       previewProject = id;
       previewVersion = versionId;
       await preview.load(
-        versions.read(id, versionId),
+        await sourceProject.previewHtml(id, versionId),
         versions.details(id, versionId)?.page?.viewport,
       );
       const saved = versions.details(id, versionId)?.state;

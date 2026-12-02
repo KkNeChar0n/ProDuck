@@ -1,3 +1,4 @@
+import { createOfflineApi } from "./offline-api.js";
 import { prototypeCsp } from "../prototypes/policy.js";
 import { build, type Plugin } from "esbuild";
 import {
@@ -103,7 +104,7 @@ const router=createRouter({history:createMemoryHistory(),routes:[${snapshot.layo
 router.beforeEach(to=>{if(to.path!==${JSON.stringify(page.route)}){window.dispatchEvent(new CustomEvent('produck-runtime-note',{detail:'该页面尚未制作：'+to.path}));return false}}); export default router;`;
   const mocksJson = JSON.stringify(mocks).replace(/</g, "\\u003c");
   const axios = `import axios from ${JSON.stringify(require.resolve("axios/dist/browser/axios.cjs"))};
-const mocks=${mocksJson}; axios.defaults.adapter=async config=>{const url=String(config.url||'').split('?')[0];const match=mocks.responses.find(m=>m.url===url&&(!m.method||m.method.toLowerCase()===String(config.method||'get').toLowerCase()));if(!match){window.dispatchEvent(new CustomEvent('produck-runtime-note',{detail:'缺少模拟接口：'+url}));throw new Error('缺少模拟接口：'+url)}return {data:JSON.parse(JSON.stringify(match.data)),status:200,statusText:'OK',headers:{},config,request:{responseType:config.responseType}}}; export default axios; export const {AxiosError,CancelToken,isCancel,isAxiosError}=axios;`;
+axios.defaults.adapter=async config=>{const result=window.__produckOfflineRequest(String(config.url||''),String(config.method||'get'),config.data);return {data:result,status:200,statusText:'OK',headers:{},config,request:{responseType:config.responseType}}}; export default axios; export const {AxiosError,CancelToken,isCancel,isAxiosError}=axios;`;
   const plugin: Plugin = {
     name: "produck-source",
     setup(b) {
@@ -342,10 +343,11 @@ const mocks=${mocksJson}; axios.defaults.adapter=async config=>{const url=String
     },
     logLevel: "silent",
   });
+  const offlineBootstrap = `(()=>{const request=(${createOfflineApi.toString()})(${mocksJson}.responses);const banner=document.getElementById('produck-offline-banner');window.__produckOfflineRequest=(url,method,body)=>{const result=request(url,method,body);if(banner)banner.textContent=result.fallback?'本地模拟：已返回演示结果，未发送真实请求':'本地模拟：提交不写入后台、不发送短信';return result.data};const nativeFetch=window.fetch.bind(window);window.fetch=async(input,options={})=>{const url=typeof input==='string'?input:input.url;if(/^(data:|blob:)/.test(url))return nativeFetch(input,options);const body=options.body??(input instanceof Request?await input.clone().text():undefined);return new Response(JSON.stringify(window.__produckOfflineRequest(url,options.method??input.method??'get',body)),{status:200,headers:{'Content-Type':'application/json'}})}})();`;
   const bootstrap = `(()=>{const mocks=${mocksJson};for(const [key,seed]of [['sessionStorage',mocks.session],['localStorage',mocks.local]]){const data={...seed};Object.defineProperty(window,key,{value:{getItem:k=>data[k]??null,setItem:(k,v)=>data[k]=String(v),removeItem:k=>delete data[k],clear:()=>Object.keys(data).forEach(k=>delete data[k]),key:i=>Object.keys(data)[i]??null,get length(){return Object.keys(data).length}}})}window.addEventListener('produck-runtime-note',e=>{const el=document.getElementById('produck-notice');el.textContent=String(e.detail);el.hidden=false});const bind=()=>{const counts={};document.querySelectorAll('[data-produck-source]').forEach(el=>{const base=el.getAttribute('data-produck-source');const n=counts[base]||0;counts[base]=n+1;const id=base+(n?'--'+n:'');if(el.getAttribute('data-produck-id')!==id)el.setAttribute('data-produck-id',id)})};new MutationObserver(bind).observe(document.getElementById('app'),{childList:true,subtree:true});window.addEventListener('unhandledrejection',e=>window.dispatchEvent(new CustomEvent('produck-runtime-note',{detail:String(e.reason)})));})();`;
   const safe = (s: string) => s.replace(/<\/script/gi, "<\\/script");
   return {
-    html: `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${styles.join("\n").replace(/<\/style/gi, "")}</style></head><body><div id="app"></div><div id="produck-notice" hidden style="position:fixed;bottom:8px;right:8px;z-index:2147483647;max-width:450px;background:#fff3d6;padding:8px;font:12px sans-serif"></div><script>${safe(bootstrap)}</script><script>${safe(result.outputFiles![0].text)}</script></body></html>`,
+    html: `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${styles.join("\n").replace(/<\/style/gi, "")}</style></head><body><div id="app"></div><div id="produck-offline-banner" style="position:fixed;bottom:8px;left:8px;z-index:2147483646;max-width:420px;pointer-events:none;background:#eef3e8;color:#43553c;padding:6px 8px;border-radius:5px;font:12px sans-serif">本地模拟：提交不写入后台、不发送短信</div><div id="produck-notice" hidden style="position:fixed;bottom:8px;right:8px;z-index:2147483647;max-width:450px;background:#fff3d6;padding:8px;font:12px sans-serif"></div><script>${safe(offlineBootstrap)}</script><script>${safe(bootstrap)}</script><script>${safe(result.outputFiles![0].text)}</script></body></html>`,
     elements,
     files: [...used],
   };

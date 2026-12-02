@@ -340,7 +340,7 @@ export class SourceProjectService {
         const text = await this.ask(
           id,
           state,
-          `为以下 Vue 页面提供隔离的本地模拟数据。只返回 JSON {"responses":[{"url":"源码实际请求路径","method":"get","data":实际返回内容}],"session":{"键":"字符串值"},"local":{}}。使用源码中实际消费的返回形状和字段，列表至少3条示例；覆盖公共布局的用户信息、菜单、页面初始请求及新建编辑保存请求；不得提供真实 token、不得调用外部接口。动态菜单如需 sessionStorage，请按源码读取的格式填写。不要改写页面 HTML。\n当前页面 ${page.file} ${page.route}\n产品理解：${state.memory.slice(0, 3500)}\n${this.context(id, snapshot, paths)}`,
+          `为以下 Vue 页面提供隔离的本地模拟数据。只返回 JSON {"responses":[{"url":"源码实际请求路径","method":"get","data":实际返回内容}],"session":{"键":"字符串值"},"local":{}}。使用源码中实际消费的返回形状和字段，列表至少3条示例；覆盖公共布局的用户信息、菜单、页面初始请求及新建编辑保存请求；所有接口使用成功路径的本地模拟结果；覆盖页面内部下一步、提交、验证码发送等交互，不得依赖真实短信或后台；保留前端必填、格式和业务校验。不得提供真实 token、不得调用外部接口。动态菜单如需 sessionStorage，请按源码读取的格式填写。不要改写页面 HTML。\n当前页面 ${page.file} ${page.route}\n产品理解：${state.memory.slice(0, 3500)}\n${this.context(id, snapshot, paths)}`,
           signal,
         );
         const mocks = this.validateMocks(this.json(text));
@@ -395,6 +395,36 @@ export class SourceProjectService {
     );
     state.candidates[page.id] = version.id;
     return version;
+  }
+  async previewHtml(id: string, versionId: string): Promise<string> {
+    const html = this.versions.read(id, versionId);
+    if (
+      !this.versions.details(id, versionId)?.sourceProject ||
+      html.includes('id="produck-offline-banner"')
+    )
+      return html;
+    // Rebuild old previews locally using their exact saved sources and overrides.
+    // No model call, no new version, and no changes to the approved source artifact.
+    const revision: Revision = JSON.parse(
+      readFileSync(this.path(id, `revisions/${versionId}.json`), "utf8"),
+    );
+    const page = revision.snapshot.pages.find(
+      (page) => page.id === revision.pageId,
+    );
+    if (!page) throw new Error("原型源码页面不存在，请重新导入源码");
+    const root = snapshotDirectory(
+      this.projects.context(id).workspace,
+      revision.snapshot,
+    );
+    return (
+      await compilePage(
+        root,
+        revision.snapshot,
+        page,
+        revision.mocks,
+        revision.overrides,
+      )
+    ).html;
   }
   async edit(
     id: string,
