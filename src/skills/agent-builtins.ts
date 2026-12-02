@@ -11,8 +11,8 @@ const entries = [
   {
     id: "builtin:prototype",
     name: "内置 · 原型制作",
-    description: "读取采集依据，生成或修改候选原型，交给用户体验与确认。",
-    text: "先用 project_sources 与 product_artifacts 获取当前项目的页面与原型 ID，不猜测 ID。缺少页面时请用户在工作台登录并采集，或使用受控浏览器工具。用 generate_prototype 生成候选；修改已有原型时传 baselineId 与 change。生成需逐次授权。完成后说明版本 ID，请用户在工作台体验、记录检查并通过。不得声称候选已获批准，不得伪造检查结果。",
+    description: "从已导入本地源码逐页编译或调整原型，交给用户体验与确认。",
+    text: "先用 source_pages 与 product_artifacts 获取已导入源码页面及候选 ID，不猜测 ID。缺少源码或审核理解时，请用户在右侧交接资料、理解产品步骤完成。使用 generate_source_page 逐页制作，修改已有源码原型使用 edit_source_page。生成和修改需逐次授权。上一页未通过时不要绕过审核。完成后请用户在工作台体验、记录检查、通过版本；不得伪造通过结果。",
   },
   {
     id: "builtin:prd",

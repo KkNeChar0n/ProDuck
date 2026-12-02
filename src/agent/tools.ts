@@ -1,3 +1,7 @@
+import {
+  approvedSourceMemory,
+  sourcePrototypeContext,
+} from "../source-project/context.js";
 import { UnderstandingRepository } from "../discovery/repository.js";
 import { readFileSync, statSync } from "node:fs";
 import type { ProjectRepository } from "../projects/repository.js";
@@ -12,17 +16,6 @@ export interface ToolContext {
   stepId: string;
   signal: AbortSignal;
 }
-export interface BrowserTools {
-  context(id: string): Promise<{ label: string; fingerprint: string }>;
-  open(id: string, url: string): Promise<unknown>;
-  capture(id: string): Promise<unknown>;
-  action(
-    id: string,
-    action: "click" | "fill",
-    selector: string,
-    value?: string,
-  ): Promise<unknown>;
-}
 export interface AgentTool {
   description: ToolDescription;
   run(
@@ -36,7 +29,6 @@ export class ToolRegistry {
   constructor(
     private projects: ProjectRepository,
     versions: PrototypeRepository,
-    private browser: BrowserTools,
     additional: AgentTool[] = [],
   ) {
     const register = (
@@ -53,7 +45,7 @@ export class ToolRegistry {
       });
     register(
       "project_sources",
-      "列出当前项目的交接资料和页面采集",
+      "列出当前项目的交接资料和历史页面依据",
       {},
       [],
       false,
@@ -116,6 +108,20 @@ export class ToolRegistry {
             status: "confirmed",
             text: approved.markdown,
           });
+        const sourceMemory = approvedSourceMemory(
+          projects.context(c.projectId).workspace,
+        );
+        if (
+          sourceMemory &&
+          (!a.query ||
+            sourceMemory.toLowerCase().includes(a.query.toLowerCase()))
+        )
+          pages.unshift({
+            id: "source-project",
+            title: "已审核源码理解",
+            status: "confirmed",
+            text: sourceMemory,
+          });
         return pages;
       },
     );
@@ -125,7 +131,15 @@ export class ToolRegistry {
       { versionId: "string" },
       ["versionId"],
       false,
-      (c, a) => versions.read(c.projectId, a.versionId),
+      (c, a) => {
+        versions.read(c.projectId, a.versionId);
+        return versions.details(c.projectId, a.versionId)?.sourceProject
+          ? sourcePrototypeContext(
+              projects.context(c.projectId).workspace,
+              a.versionId,
+            )
+          : versions.read(c.projectId, a.versionId);
+      },
     );
     register(
       "write_note",
@@ -140,34 +154,6 @@ export class ToolRegistry {
           a.content,
         );
         return { saved: relative };
-      },
-    );
-    register(
-      "browser_open",
-      "打开用户指定的真实网页，可能使用此项目登录会话",
-      { url: "string" },
-      ["url"],
-      true,
-      (c, a) => browser.open(c.projectId, a.url),
-    );
-    register(
-      "browser_capture",
-      "读取并保存当前真实网页状态，页面内容会交给模型分析",
-      {},
-      [],
-      true,
-      (c) => browser.capture(c.projectId),
-    );
-    register(
-      "browser_action",
-      "点击或填写真实网页；可能影响真实业务，须用户逐次批准",
-      { action: "string", selector: "string", value: "string" },
-      ["action", "selector"],
-      true,
-      (c, a) => {
-        if (a.action !== "click" && a.action !== "fill")
-          throw new Error("仅支持 click 或 fill");
-        return browser.action(c.projectId, a.action, a.selector, a.value);
       },
     );
     this.register(additional);
@@ -212,8 +198,6 @@ export class ToolRegistry {
     return tool.description;
   }
   async approvalContext(id: string, call: AgentCall) {
-    if (call.tool === "browser_capture" || call.tool === "browser_action")
-      return this.browser.context(id);
     return undefined;
   }
   async execute(
@@ -231,11 +215,6 @@ export class ToolRegistry {
       throw new Error("任务上下文无效");
     if (context.signal.aborted) throw new Error("任务已取消");
     if (desc.approval && !approved) throw new Error("此工具需要用户批准");
-    if (call.tool === "browser_capture" || call.tool === "browser_action") {
-      const current = await this.browser.context(context.projectId);
-      if (!expected || current.fingerprint !== expected.fingerprint)
-        throw new Error("页面在批准后发生变化，请重新发起操作并核对");
-    }
     return this.tools
       .get(call.tool)!
       .run(context, call.args as Record<string, string>);

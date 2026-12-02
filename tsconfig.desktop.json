@@ -15,6 +15,7 @@
     "src/projects",
     "src/integrations",
     "src/agent",
-    "src/prototypes"
+    "src/prototypes",
+    "src/source-project"
   ]
 }

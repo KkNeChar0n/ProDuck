@@ -104,6 +104,7 @@ export interface PrototypeEdit {
   state?: PreviewState;
 }
 export interface PrototypeDetails {
+  sourceProject?: { snapshotId: string; pageId: string; file: string };
   page?: {
     taskId: string;
     title: string;

@@ -11,7 +11,7 @@ import {
   rmSync,
   renameSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, dirname, relative } from "node:path";
 import { tmpdir } from "node:os";
 if (process.platform !== "darwin" || process.arch !== "arm64")
   throw new Error("当前测试包仅支持 macOS arm64");
@@ -55,10 +55,49 @@ try {
       2,
     ),
   );
-  for (const name of ["parse5", "entities"])
-    cpSync(resolve("node_modules", name), join(appRoot, "node_modules", name), {
+  const copied = new Set();
+  const copyDependency = (name, from = resolve("node_modules")) => {
+    let directory = from,
+      source;
+    while (true) {
+      const candidate = join(directory, name);
+      if (existsSync(join(candidate, "package.json"))) {
+        source = candidate;
+        break;
+      }
+      const parent = dirname(dirname(directory));
+      if (parent === dirname(directory)) break;
+      directory = join(parent, "node_modules");
+    }
+    if (!source) throw new Error(`Missing runtime dependency ${name}`);
+    if (copied.has(source)) return;
+    copied.add(source);
+    const destination = join(appRoot, relative(resolve("."), source));
+    cpSync(source, destination, {
       recursive: true,
+      filter: (path) =>
+        path === source ||
+        !relative(source, path).split("/").includes("node_modules"),
     });
+    const manifest = JSON.parse(
+      readFileSync(join(source, "package.json"), "utf8"),
+    );
+    for (const dependency of Object.keys(manifest.dependencies || {}))
+      copyDependency(dependency, join(source, "node_modules"));
+    for (const dependency of Object.keys(manifest.optionalDependencies || {})) {
+      if (
+        dependency.startsWith("@esbuild/") &&
+        dependency !== `@esbuild/${process.platform}-${process.arch}`
+      )
+        continue;
+      try {
+        copyDependency(dependency, join(source, "node_modules"));
+      } catch (error) {
+        if (dependency.startsWith("@esbuild/")) throw error;
+      }
+    }
+  };
+  for (const name of Object.keys(pkg.dependencies)) copyDependency(name);
   cpSync(resolve("LICENSE"), join(appRoot, "LICENSE"));
   for (const filename of ["LICENSE", "LICENSES.chromium.html"]) {
     const source = resolve("node_modules/electron/dist", filename);
@@ -101,7 +140,7 @@ try {
   symlinkSync("/Applications", join(payload, "Applications"));
   writeFileSync(
     join(payload, "使用说明.txt"),
-    `Produck ${pkg.version} 开发测试包（arm64，macOS 13+）\n拖入 Applications 后打开。只作本机开发测试，未完成 Developer ID 签名、公证或干净机器验收。\n已实现项目、模型、页面采集、候选原型和本地 PRD 草稿；已加入受控 Agent 任务和说明型 Skill 导入。飞书首次发布已实现（真实租户待联调），云效同步已实现（真实租户待联调），原文差异合并暂缓，已支持带声明的标准库 Python Skill（网络与子进程禁用），其他脚本和第三方依赖尚不支持，真实模型重建质量暂未验收。\n`,
+    `Produck ${pkg.version} 开发测试包（arm64，macOS 13+）\n拖入 Applications 后打开。只作本机开发测试，未完成 Developer ID 签名、公证或干净机器验收。\n已实现项目、模型、本地 Vue 3 源码导入与逐页复刻、候选原型和本地 PRD 草稿；已加入受控 Agent 任务和说明型 Skill 导入。飞书首次发布已实现（真实租户待联调），云效同步已实现（真实租户待联调），原文差异合并暂缓，已支持带声明的标准库 Python Skill（网络与子进程禁用），其他脚本和第三方依赖尚不支持，真实模型重建质量暂未验收。\n`,
   );
   mkdirSync("release", { recursive: true });
   run("/usr/bin/hdiutil", [

@@ -143,14 +143,8 @@ export function AgentPanel({
         </div>
         <span className="muted">与你一起完成</span>
       </header>
-      <div className="task-progress">
-        <span className="current">理解产品</span>
-        <i />
-        <span>调整原型</span>
-        <i />
-        <span>撰写文档</span>
-      </div>
       <div className="messages" aria-live="polite">
+        <div id="workbench-controls" />
         {project && (
           <ModelWorkPanel
             key={project.id}

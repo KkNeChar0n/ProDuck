@@ -63,9 +63,11 @@ export class PrototypeRepository {
     if (
       !/<html[\s>]/i.test(html) ||
       !/<\/html>/i.test(html) ||
-      Buffer.byteLength(html) > 2 * 1024 * 1024
+      Buffer.byteLength(html) > (details?.sourceProject ? 12 : 2) * 1024 * 1024
     )
-      throw new Error("模型没有返回完整 HTML，或文件超过 2 MB");
+      throw new Error(
+        `没有完整 HTML，或文件超过 ${details?.sourceProject ? 12 : 2} MB`,
+      );
     const id = randomUUID(),
       relativePath = `prototypes/${id}.html`,
       contentHash = hash(html),

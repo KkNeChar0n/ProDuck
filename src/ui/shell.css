@@ -1353,3 +1353,180 @@ dialog::backdrop {
 .model-work small {
   display: block;
 }
+
+/* The canvas owns the center; workflow and artifact controls live in the conversation rail. */
+.app {
+  grid-template-columns: 206px minmax(0, 1fr) 390px;
+}
+.app.nav-collapsed {
+  grid-template-columns: 0 minmax(0, 1fr) 390px;
+}
+.prototype-workspace .workspace-body {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.source-prototype-canvas {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background: #fff;
+  position: relative;
+}
+.source-canvas-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  color: var(--muted);
+  background: #f5f4ed;
+  text-align: center;
+  padding: 32px;
+}
+.source-canvas-empty > span {
+  font-size: 12px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.source-canvas-empty h2 {
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 500;
+}
+.agent-panel .messages {
+  padding: 12px 16px;
+}
+.source-workflow {
+  font-size: 12px;
+  line-height: 1.65;
+  padding-bottom: 18px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.source-steps {
+  display: flex;
+  gap: 4px;
+  position: sticky;
+  top: -12px;
+  z-index: 1;
+  background: #faf9f2;
+  padding: 8px 0;
+}
+.source-steps button {
+  flex: 1;
+  font-size: 11px;
+  padding: 8px 2px;
+  background: transparent;
+  border-color: transparent;
+}
+.source-steps button.active {
+  background: #e9eee4;
+  color: var(--green);
+  border-color: #cbd5c6;
+}
+.source-workflow h3 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 15px 0 8px;
+}
+.source-workflow label {
+  display: block;
+  margin: 10px 0;
+}
+.source-workflow input,
+.source-workflow select,
+.source-memory {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 5px 0;
+}
+.source-memory {
+  height: 260px;
+  resize: vertical;
+  font: 12px/1.7 inherit;
+}
+.source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 10px 0;
+}
+.source-workflow details {
+  margin-top: 14px;
+}
+.source-workflow summary {
+  cursor: pointer;
+  padding: 7px 0;
+}
+.source-workflow .paper {
+  padding: 10px 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.source-page-list {
+  max-height: 340px;
+  overflow: auto;
+}
+.source-page {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.source-page > div:first-child {
+  min-width: 0;
+}
+.source-page small {
+  display: block;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.source-page button {
+  font-size: 11px;
+  padding: 5px 7px;
+  margin: 2px;
+}
+.source-task {
+  background: #eeeee3;
+  border-radius: 8px;
+  padding: 12px;
+  margin-top: 14px;
+  overflow-wrap: anywhere;
+}
+.source-task p {
+  margin: 4px 0;
+}
+.source-task button {
+  margin: 8px 0 0 8px;
+}
+.source-version-tools pre {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 10px;
+}
+.source-workflow .canvas-tools {
+  flex-wrap: wrap;
+}
+@media (min-width: 1500px) {
+  .app {
+    grid-template-columns: 220px minmax(0, 1fr) 410px;
+  }
+  .app.nav-collapsed {
+    grid-template-columns: 0 minmax(0, 1fr) 410px;
+  }
+}
+@media (max-width: 1100px) {
+  .app {
+    grid-template-columns: 170px minmax(0, 1fr) 350px;
+  }
+  .app.nav-collapsed {
+    grid-template-columns: 0 minmax(0, 1fr) 350px;
+  }
+}

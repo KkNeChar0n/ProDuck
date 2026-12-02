@@ -1,6 +1,6 @@
 {
   "name": "produck",
-  "version": "0.1.38",
+  "version": "0.2.0",
   "private": true,
   "description": "A local-first product manager agent for macOS",
   "type": "module",
@@ -10,7 +10,6 @@
     "build": "npm run build:native && npm run build:python && tsc -p tsconfig.desktop.json && vite build",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.desktop.json --noEmit",
     "test": "node --import tsx --test tests/*.test.ts",
-    "test:browser-spike": "node scripts/run-electron.mjs scripts/browser-spike.cjs",
     "preview:prototype": "python3 -m http.server 4173 --bind 127.0.0.1 --directory prototypes/produck-workbench",
     "format": "prettier --write src scripts prototypes tests/*.ts *.json vite.config.ts",
     "format:check": "prettier --check src scripts prototypes tests/*.ts *.json vite.config.ts",
@@ -19,18 +18,24 @@
     "build:python": "node scripts/prepare-python.mjs",
     "test:python": "PRODUCK_TEST_PYTHON=1 node --import tsx --test tests/python-sandbox.test.ts",
     "build:native": "node scripts/build-native.mjs",
-    "test:discovery": "node scripts/discovery-smoke.mjs",
-    "test:discovery:drag": "node scripts/discovery-drag-smoke.mjs",
-    "test:discovery:forms": "node scripts/discovery-form-smoke.mjs",
-    "test:discovery:crud": "node scripts/discovery-crud-smoke.mjs",
-    "test:workbench": "node scripts/run-electron.mjs scripts/workbench-smoke.cjs",
     "test:packaged": "node scripts/packaged-smoke.mjs",
     "package:mac": "npm run build && node scripts/package-macos.mjs"
   },
   "dependencies": {
+    "@fortawesome/fontawesome-free": "^6.7.2",
+    "@vue/compiler-sfc": "^3.5.46",
+    "axios": "^1.21.1",
+    "chart.js": "^4.6.2",
+    "esbuild": "^0.28.2",
+    "file-saver": "^2.0.5",
+    "js-cookie": "^3.0.8",
     "parse5": "8.0.0",
+    "pinia": "^2.3.1",
+    "qrcode": "^1.5.4",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "vue": "^3.5.46",
+    "vue-router": "^4.6.5"
   },
   "devDependencies": {
     "@types/node": "26.6.6",

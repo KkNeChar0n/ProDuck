@@ -52,7 +52,7 @@ test("new projects require a release; artifacts, approval, screenshots and task 
   docs.saveState(f.a.id, v.id, "列表", "文字", new Uint8Array([1]));
   assert.equal(docs.states(f.b.id).length, 0);
   let complete!: (value: string) => void;
-  const tools = new ToolRegistry(f.projects, f.versions, {} as any);
+  const tools = new ToolRegistry(f.projects, f.versions);
   const runner = new AgentRunner(
     f.db,
     f.projects,

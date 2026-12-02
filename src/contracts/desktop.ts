@@ -48,7 +48,7 @@ export interface DesktopInfo {
  * Legacy DTO projectId fields carry this execution scope for migrated receipts.
  */
 export interface DesktopBridge {
-  discovery: import("./discovery.js").DiscoveryBridge;
+  sourceProject: import("./source-project.js").SourceProjectBridge;
   releases: {
     create(projectId: string, name: string): Promise<WorkspaceState>;
     select(projectId: string, releaseId: string): Promise<WorkspaceState>;
@@ -170,18 +170,7 @@ export interface DesktopBridge {
       result: "passed" | "failed",
       note: string,
     ): Promise<PrototypeCheck[]>;
-    open(id: string, url: string): Promise<{ url: string; title: string }>;
-    showBrowser(id: string, bounds: SurfaceBounds): Promise<void>;
     hide(): Promise<void>;
-    capture(id: string): Promise<Capture>;
-    captures(id: string): Promise<Capture[]>;
-    revealCapture(id: string, captureId: string): Promise<void>;
-    action(
-      id: string,
-      action: "click" | "fill",
-      selector: string,
-      value?: string,
-    ): Promise<void>;
     tasks(id: string): Promise<PrototypeTask[]>;
     retry(id: string, runId: string): Promise<PrototypeVersion>;
     compare(

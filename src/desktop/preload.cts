@@ -2,62 +2,18 @@ import { contextBridge, ipcRenderer } from "electron";
 contextBridge.exposeInMainWorld(
   "produck",
   Object.freeze({
-    discovery: {
-      generateCandidate: (
-        id: string,
-        runId: string,
-        pageId?: string,
-        redraw?: boolean,
-      ) =>
-        ipcRenderer.invoke(
-          "discovery:generate-candidate",
-          id,
-          runId,
-          pageId,
-          redraw,
-        ),
-      submitSupplements: (id: string, runId: string, items: unknown[]) =>
-        ipcRenderer.invoke("discovery:submit-supplements", id, runId, items),
-      supplement: (
-        id: string,
-        runId: string,
-        module: string,
-        description: string,
-      ) =>
-        ipcRenderer.invoke(
-          "discovery:supplement",
-          id,
-          runId,
-          module,
-          description,
-        ),
-      openPageReview: (id: string, runId: string, taskId: string) =>
-        ipcRenderer.invoke("discovery:open-page-review", id, runId, taskId),
-      exportPage: (id: string, captureId: string) =>
-        ipcRenderer.invoke("discovery:export-page", id, captureId),
-      open: (id: string, url: string) =>
-        ipcRenderer.invoke("discovery:open", id, url),
-      state: (id: string) => ipcRenderer.invoke("discovery:state", id),
-      start: (id: string, goal: string, budget: number) =>
-        ipcRenderer.invoke("discovery:start", id, goal, budget),
-      continueExploration: (id: string, runId: string, budget: number) =>
-        ipcRenderer.invoke("discovery:continue", id, runId, budget),
-      resume: (id: string, runId: string) =>
-        ipcRenderer.invoke("discovery:resume", id, runId),
-      cancel: (id: string) => ipcRenderer.invoke("discovery:cancel", id),
-      summarize: (id: string, runId: string) =>
-        ipcRenderer.invoke("discovery:summarize", id, runId),
-      revise: (
-        id: string,
-        reportId: string,
-        digest: string,
-        markdown: string,
-      ) =>
-        ipcRenderer.invoke("discovery:revise", id, reportId, digest, markdown),
-      approve: (id: string, reportId: string, digest: string) =>
-        ipcRenderer.invoke("discovery:approve", id, reportId, digest),
-      generate: (id: string, reportId: string, digest: string) =>
-        ipcRenderer.invoke("discovery:generate", id, reportId, digest),
+    sourceProject: {
+      state: (id: string) => ipcRenderer.invoke("source-project:state", id),
+      import: (id: string, path?: string) =>
+        ipcRenderer.invoke("source-project:import", id, path),
+      understand: (id: string) =>
+        ipcRenderer.invoke("source-project:understand", id),
+      approveMemory: (id: string, markdown: string) =>
+        ipcRenderer.invoke("source-project:approve-memory", id, markdown),
+      generate: (id: string, pageId: string) =>
+        ipcRenderer.invoke("source-project:generate", id, pageId),
+      cancel: (id: string) => ipcRenderer.invoke("source-project:cancel", id),
+      retry: (id: string) => ipcRenderer.invoke("source-project:retry", id),
     },
     yunxiaoSync: {
       list: (id: string) => ipcRenderer.invoke("yunxiao-sync:list", id),
@@ -206,17 +162,7 @@ contextBridge.exposeInMainWorld(
           result,
           note,
         ),
-      open: (id: string, url: string) =>
-        ipcRenderer.invoke("browser:open", id, url),
-      showBrowser: (id: string, bounds: unknown) =>
-        ipcRenderer.invoke("browser:show", id, bounds),
       hide: () => ipcRenderer.invoke("surface:hide"),
-      capture: (id: string) => ipcRenderer.invoke("browser:capture", id),
-      captures: (id: string) => ipcRenderer.invoke("browser:captures", id),
-      revealCapture: (id: string, captureId: string) =>
-        ipcRenderer.invoke("browser:reveal", id, captureId),
-      action: (id: string, action: string, selector: string, value?: string) =>
-        ipcRenderer.invoke("browser:action", id, action, selector, value),
       tasks: (id: string) => ipcRenderer.invoke("prototypes:tasks", id),
       retry: (id: string, runId: string) =>
         ipcRenderer.invoke("prototypes:retry", id, runId),

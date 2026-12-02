@@ -241,29 +241,33 @@ export function App() {
           </div>
         </div>
       </aside>
-      <main className="workspace">
-        <section className="work-heading">
-          <div>
-            <div className="breadcrumb">
-              {project?.name ?? "Produck"} /{" "}
-              {view !== "settings" && `${release?.name ?? "尚无版本"} / `}
-              {view === "workbench" ? "工作台" : title}
+      <main
+        className={`workspace ${view === "workbench" ? "prototype-workspace" : ""}`}
+      >
+        {view !== "workbench" && (
+          <section className="work-heading">
+            <div>
+              <div className="breadcrumb">
+                {project?.name ?? "Produck"} /{" "}
+                {view !== "settings" && `${release?.name ?? "尚无版本"} / `}
+                {title}
+              </div>
+              <h1>{title}</h1>
             </div>
-            <h1>{title}</h1>
-          </div>
-          {project && (
-            <button
-              className="quiet"
-              onClick={() =>
-                desktop()
-                  .projects.reveal(project.id)
-                  .catch((e) => setError(errorText(e)))
-              }
-            >
-              打开工作空间
-            </button>
-          )}
-        </section>
+            {project && (
+              <button
+                className="quiet"
+                onClick={() =>
+                  desktop()
+                    .projects.reveal(project.id)
+                    .catch((e) => setError(errorText(e)))
+                }
+              >
+                打开工作空间
+              </button>
+            )}
+          </section>
+        )}
         <div className="workspace-body">
           {error && (
             <div className="notice" role="alert">
@@ -330,22 +334,24 @@ export function App() {
             </article>
           )}
         </div>
-        <footer className="stagebar">
-          <div>
-            <span className="stage-dot" />
-            {project ? "工作空间已就绪" : "等待创建项目"}
-            <small>
-              {project
-                ? "项目与连接地址已保存在本机"
-                : "选择一个文件夹，开始新的项目"}
-            </small>
-          </div>
-          {!project && (
-            <button className="primary" onClick={() => setCreating(true)}>
-              创建项目
-            </button>
-          )}
-        </footer>
+        {view !== "workbench" && (
+          <footer className="stagebar">
+            <div>
+              <span className="stage-dot" />
+              {project ? "工作空间已就绪" : "等待创建项目"}
+              <small>
+                {project
+                  ? "项目与连接地址已保存在本机"
+                  : "选择一个文件夹，开始新的项目"}
+              </small>
+            </div>
+            {!project && (
+              <button className="primary" onClick={() => setCreating(true)}>
+                创建项目
+              </button>
+            )}
+          </footer>
+        )}
       </main>
       <AgentPanel
         key={release?.id ?? "empty"}

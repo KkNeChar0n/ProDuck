@@ -74,13 +74,10 @@ try {
     env,
   });
   verifyRuntime(appRoot, manifest);
-  for (const name of [
-    "desktop-wide-collapsed.png",
-    "desktop-model-work-context.png",
-    "desktop-page-paint-retry.png",
-  ]) {
-    const source = join(work, "docs/verification", name);
-    if (existsSync(source)) cpSync(source, resolve("docs/verification", name));
+  for (const name of ["source-workbench.png", "source-preview.png"]) {
+    const screenshot = join(work, "docs/verification", name);
+    if (existsSync(screenshot))
+      cpSync(screenshot, resolve("docs/verification", name));
   }
   const report = {
     version,

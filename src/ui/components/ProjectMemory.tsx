@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
 import { desktop, errorText } from "../bridge";
-import type { Understanding } from "../../contracts/discovery";
+
 import type { PageMemory } from "../../contracts/workbench";
 export function ProjectMemory({ projectId }: { projectId: string }) {
-  const [understanding, setUnderstanding] = useState<Understanding | null>(
-    null,
-  );
+  const [understanding, setUnderstanding] = useState("");
   const [text, setText] = useState(""),
     [error, setError] = useState(""),
     [query, setQuery] = useState(""),
@@ -14,15 +12,16 @@ export function ProjectMemory({ projectId }: { projectId: string }) {
     let active = true;
     void Promise.all([
       desktop().projects.memory(projectId),
-      desktop().discovery.state(projectId),
+      desktop().sourceProject.state(projectId),
       desktop().projects.pageMemory(projectId, ""),
     ])
       .then(([root, discovery, pages]) => {
         if (active) {
           setText(root);
           setUnderstanding(
-            discovery.reports.find((r) => r.id === discovery.activeReportId) ??
-              null,
+            discovery.approvedMemoryHash
+              ? discovery.memory
+              : (discovery.legacyMemory ?? ""),
           );
           setEntries(pages);
         }
@@ -39,15 +38,12 @@ export function ProjectMemory({ projectId }: { projectId: string }) {
       <h2>项目长期记忆</h2>
       {understanding ? (
         <section>
-          <strong>
-            已审核产品理解 ·{" "}
-            {new Date(understanding.approvedAt!).toLocaleString()}
-          </strong>
-          <pre className="memory-content">{understanding.markdown}</pre>
+          <strong>已审核产品理解 · </strong>
+          <pre className="memory-content">{understanding}</pre>
         </section>
       ) : (
         <p className="muted">
-          尚无已审核的综合理解。请在「工作台 → 理解产品」自动探索并审核。
+          尚无已审核的综合理解。请在「工作台 → 理解产品」导入源码并审核。
         </p>
       )}
       <h3>记忆.md 索引与补充观察</h3>
@@ -116,20 +112,11 @@ export function ProjectMemory({ projectId }: { projectId: string }) {
           <p className="notice">
             页面之外的业务规则、权限和未观察到的状态仍待验证。
           </p>
-          <button
-            onClick={() =>
-              void desktop()
-                .workbench.revealCapture(projectId, entry.id)
-                .catch((e) => setError(errorText(e)))
-            }
-          >
-            查看采集依据
-          </button>
         </details>
       ))}
       {!entries.length && (
         <p className="muted">
-          没有匹配的页面记忆。可先在浏览器中采集页面状态。
+          没有匹配的历史页面记忆。新的源码理解见本页上方。
         </p>
       )}
     </article>

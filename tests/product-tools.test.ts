@@ -39,12 +39,6 @@ function fixture(t: any) {
   const tools = new ToolRegistry(
     projects,
     versions,
-    {
-      context: async () => ({ label: "page", fingerprint: "hash" }),
-      open: async () => {},
-      capture: async () => {},
-      action: async () => {},
-    },
     productTools(
       versions,
       {
