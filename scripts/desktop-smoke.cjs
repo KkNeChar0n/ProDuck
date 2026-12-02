@@ -196,6 +196,30 @@ async function wait(check, label = "condition") {
     await wc.executeJavaScript("typeof window.produck.workbench.open"),
     "undefined",
   );
+  assert.equal(
+    await wc.executeJavaScript(
+      "!!document.querySelector('[aria-label=本地项目目录]')",
+    ),
+    false,
+  );
+  assert.equal(
+    await wc.executeJavaScript("!!document.querySelector('.composer')"),
+    false,
+  );
+  assert.equal(
+    await wc.executeJavaScript("!!document.querySelector('.model-work')"),
+    false,
+  );
+  await wc.executeJavaScript(
+    "Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('跳过，暂无交接资料')).click()",
+  );
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "!!document.querySelector('[aria-label=本地项目目录]')",
+      ),
+    "source directory belongs to understanding",
+  );
   const imported = await invoke("sourceProject.import", id, input);
   assert.equal(imported.snapshot.pages.length, 2);
   assert(!imported.snapshot.files.some((f) => f.path.includes(".env")));
@@ -211,6 +235,9 @@ async function wait(check, label = "condition") {
   result = await invoke("sourceProject.generate", id, pageId);
   assert.equal(result.task.state, "succeeded", result.task.message);
   const version = result.candidates[pageId];
+  await wc.executeJavaScript(
+    "Array.from(document.querySelectorAll('.source-steps button')).find(b=>b.textContent.includes('绘制原型')).click()",
+  );
   await wait(
     () =>
       wc.executeJavaScript("!!document.querySelector('.source-version-tools')"),
@@ -331,60 +358,193 @@ async function wait(check, label = "condition") {
   assert.equal(result.task.state, "cancelled");
   held = false;
   await wc.executeJavaScript(
-    "Array.from(document.querySelectorAll('.source-steps button')).find(b=>b.textContent.includes('绘制原型')).click()",
+    "Array.from(document.querySelectorAll('.source-steps button')).find(b=>b.textContent.includes('理解产品')).click()",
   );
   await wait(
     () =>
       wc.executeJavaScript(
         "document.querySelector('.source-task')?.innerText.includes('已停止')",
       ),
-    "cancelled status visible",
+    "stage specific cancelled status",
   );
-  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(
+    await wc.executeJavaScript(
+      "!!document.querySelector('.source-version-tools')",
+    ),
+    false,
+  );
+  assert.equal(
+    await wc.executeJavaScript("!!document.querySelector('.element-editor')"),
+    false,
+  );
+  assert.equal(
+    await wc.executeJavaScript("document.querySelector('.work-records')?.open"),
+    false,
+  );
+  await wc.executeJavaScript(
+    "Array.from(document.querySelectorAll('.source-steps button')).find(b=>b.textContent.includes('绘制原型')).click()",
+  );
+  await new Promise((r) => setTimeout(r, 1300));
   await wc.executeJavaScript(
     "document.querySelector('.source-page button').click()",
   );
   await wait(
     () =>
-      wc.executeJavaScript("!document.querySelector('.source-canvas-empty')"),
+      wc.executeJavaScript("!document.querySelector('.prototype-artboard>p')"),
     "canvas ready",
   );
   await wait(
     () => preview()?.executeJavaScript("!!document.querySelector('#add')"),
     "selected page",
   );
-  const before = await wc.executeJavaScript(
-    "document.querySelector('.source-prototype-canvas').getBoundingClientRect().width",
+  const logicalWidth = await preview().executeJavaScript("innerWidth");
+  assert(Math.abs(logicalWidth - 1440) <= 3, "fixed logical viewport");
+  const zoomBefore = preview().getZoomFactor();
+  await wc.executeJavaScript(
+    "document.querySelector('[aria-label=放大画布]').click()",
+  );
+  await wait(() => preview().getZoomFactor() > zoomBefore, "zoom");
+  assert(
+    Math.abs(
+      (await preview().executeJavaScript("innerWidth")) - logicalWidth,
+    ) <= 3,
+    "zoom does not reflow",
+  );
+  const container = () =>
+    window.contentView.children.find((v) =>
+      v.children.some((child) => child.webContents === preview()),
+    );
+  const clipBefore = container().getBounds();
+  const canvasBefore = await wc.executeJavaScript(
+    "document.querySelector('.prototype-canvas').getBoundingClientRect().width",
+  );
+  const artboardX = await wc.executeJavaScript(
+    "document.querySelector('.prototype-artboard').getBoundingClientRect().x",
   );
   await wc.executeJavaScript(
     "document.querySelector('[aria-label=收起导航]').click()",
   );
-  await new Promise((r) => setTimeout(r, 300));
-  const after = await wc.executeJavaScript(
-    "document.querySelector('.source-prototype-canvas').getBoundingClientRect().width",
+  await wait(
+    () => container().getBounds().width > clipBefore.width + 150,
+    "floating toolbar reveals canvas",
   );
-  assert(after > before + 150, "collapsed nav expands canvas");
+  assert.equal(
+    await wc.executeJavaScript(
+      "document.querySelector('.prototype-canvas').getBoundingClientRect().width",
+    ),
+    canvasBefore,
+  );
+  assert.equal(
+    await wc.executeJavaScript(
+      "document.querySelector('.prototype-artboard').getBoundingClientRect().x",
+    ),
+    artboardX,
+  );
+  const c = container().getBounds(),
+    panel = await wc.executeJavaScript(
+      "(()=>{const r=document.querySelector('.agent-panel').getBoundingClientRect();return {left:r.left,top:r.top}})()",
+    );
+  assert(c.x + c.width <= panel.left, "native clip cannot cover AI toolbar");
+  await wc.executeJavaScript(
+    "document.querySelector('[aria-label=拖动画布]').click()",
+  );
+  await new Promise((r) => setTimeout(r, 100));
+  const origin = await wc.executeJavaScript(
+    "document.querySelector('.prototype-artboard').getBoundingClientRect().x",
+  );
+  preview().focus();
+  preview().sendInputEvent({
+    type: "mouseMove",
+    x: 200,
+    y: 100,
+    globalX: 500,
+    globalY: 300,
+  });
+  preview().sendInputEvent({
+    type: "mouseDown",
+    button: "left",
+    x: 200,
+    y: 100,
+    globalX: 500,
+    globalY: 300,
+    clickCount: 1,
+  });
+  await new Promise((r) => setTimeout(r, 50));
+  preview().sendInputEvent({
+    type: "mouseMove",
+    x: 260,
+    y: 140,
+    globalX: 560,
+    globalY: 340,
+  });
+  await new Promise((r) => setTimeout(r, 50));
+  preview().sendInputEvent({
+    type: "mouseUp",
+    button: "left",
+    x: 260,
+    y: 140,
+    globalX: 560,
+    globalY: 340,
+    clickCount: 1,
+  });
+  await wait(
+    async () =>
+      Math.abs(
+        (await wc.executeJavaScript(
+          "document.querySelector('.prototype-artboard').getBoundingClientRect().x",
+        )) - origin,
+      ) > 30,
+    "native pan gesture",
+  );
+  await wc.executeJavaScript(
+    "document.querySelector('[aria-label=拖动画布]').click()",
+  );
+  await wc.executeJavaScript(
+    "Array.from(document.querySelectorAll('.canvas-controls button')).find(b=>b.textContent==='适应画布').click()",
+  );
+  await new Promise((r) => setTimeout(r, 300));
+  await preview().executeJavaScript("document.querySelector('#add').click()");
+  await wait(
+    () => preview().executeJavaScript("document.querySelector('dialog').open"),
+    "interaction after zoom and pan",
+  );
   assert.equal(
     await wc.executeJavaScript(
       "!!document.querySelector('.prototype-workspace .work-heading')",
     ),
     false,
   );
+  await wc.executeJavaScript(
+    "document.querySelector('[aria-label=展开导航]').click()",
+  );
+  await new Promise((r) => setTimeout(r, 100));
+  await wc.executeJavaScript(
+    "Array.from(document.querySelectorAll('.canvas-controls button')).find(b=>b.textContent==='适应画布').click()",
+  );
+  await new Promise((r) => setTimeout(r, 200));
   mkdirSync("docs/verification", { recursive: true });
   writeFileSync(
-    "docs/verification/source-workbench.png",
+    "docs/verification/floating-canvas-shell.png",
     (await window.capturePage()).toPNG(),
   );
   writeFileSync(
-    "docs/verification/source-preview.png",
+    "docs/verification/floating-canvas-preview.png",
     (await preview().capturePage()).toPNG(),
   );
-  const child = window.contentView.children.find(
-    (v) => v.webContents === preview(),
+  await wc.executeJavaScript(
+    "Array.from(document.querySelectorAll('.source-steps button')).find(b=>b.textContent.includes('交接资料')).click()",
   );
-  assert(child, "preview attached to main window");
-  const bounds = child.getBounds();
-  assert(bounds.width > 600 && bounds.height > 600, "preview fills center");
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(
+    await wc.executeJavaScript(
+      "!!document.querySelector('.composer,.model-work,.source-version-tools,[aria-label=本地项目目录]')",
+    ),
+    false,
+  );
+  writeFileSync(
+    "docs/verification/handoff-step.png",
+    (await window.capturePage()).toPNG(),
+  );
   console.log(
     `PASS source desktop: import, memory, actual Vue, mock list/save, blocked network, page gate, element edit, original intact, docs, restore, retry, cancellation, full canvas; ${requestCount} fixture requests`,
   );

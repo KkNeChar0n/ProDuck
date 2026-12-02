@@ -1,6 +1,6 @@
 import { ModelWorkPanel } from "./ModelWorkPanel";
 import type { ElementSelection } from "../../contracts/workbench";
-import type { PrototypeContext } from "./Workbench";
+import type { PrototypeContext, WorkbenchStep } from "./Workbench";
 import { useEffect, useState } from "react";
 import { desktop, errorText } from "../bridge";
 import type { Project } from "../../contracts/projects";
@@ -8,15 +8,18 @@ interface Message {
   role: "user" | "assistant";
   text: string;
   id: string;
+  stage?: WorkbenchStep;
 }
 export function AgentPanel({
   project,
   onSettings,
   prototypeContext,
+  workflowStep,
 }: {
   project?: Project;
   onSettings: () => void;
   prototypeContext?: PrototypeContext | null;
+  workflowStep?: WorkbenchStep;
 }) {
   const [hasWork, setHasWork] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]),
@@ -80,6 +83,7 @@ export function AgentPanel({
       {
         id: crypto.randomUUID(),
         role: "user",
+        stage: workflowStep,
         text: [
           text,
           ...submittedTargets.map(
@@ -89,7 +93,7 @@ export function AgentPanel({
           .filter(Boolean)
           .join("\n"),
       },
-      { id: requestId, role: "assistant", text: "" },
+      { id: requestId, role: "assistant", text: "", stage: workflowStep },
     ]);
     setRunning(true);
     try {
@@ -145,177 +149,187 @@ export function AgentPanel({
       </header>
       <div className="messages" aria-live="polite">
         <div id="workbench-controls" />
-        {project && (
-          <ModelWorkPanel
-            key={project.id}
-            scope={project.id}
-            onHasRecords={setHasWork}
-          />
+        {workflowStep !== "sources" && project && (
+          <details className="work-records" key={workflowStep}>
+            <summary>查看模型工作记录</summary>
+            <ModelWorkPanel
+              key={project.id}
+              scope={project.id}
+              onHasRecords={setHasWork}
+            />
+          </details>
         )}
-        {messages.length ? (
-          messages.map((m) => (
-            <div
-              key={m.id}
-              className={`message ${m.role === "user" ? "user" : ""}`}
-            >
-              <div className="message-label">
-                {m.role === "user" ? "你" : "Produck"}
+        {workflowStep !== "sources" &&
+          (messages.length ? (
+            messages
+              .filter((m) => !workflowStep || m.stage === workflowStep)
+              .map((m) => (
+                <div
+                  key={m.id}
+                  className={`message ${m.role === "user" ? "user" : ""}`}
+                >
+                  <div className="message-label">
+                    {m.role === "user" ? "你" : "Produck"}
+                  </div>
+                  {m.text || "等待模型响应…"}
+                </div>
+              ))
+          ) : hasWork || workflowStep ? null : (
+            <div className="message">
+              <div className="message-label">准备开始</div>
+              {project
+                ? `「${project.name}」已准备好。配置项目模型后，可以从一次讨论开始。`
+                : "创建项目后即可配置模型并开始对话。"}
+              <div className="evidence">
+                在原型页发送要求会生成新候选；其他页面问答会参考已审核的项目理解。模型输入与回复保存在当前版本的工作记录中。
               </div>
-              {m.text || "等待模型响应…"}
+              {project && (
+                <button className="link" onClick={onSettings}>
+                  配置模型
+                </button>
+              )}
             </div>
-          ))
-        ) : hasWork ? null : (
-          <div className="message">
-            <div className="message-label">准备开始</div>
-            {project
-              ? `「${project.name}」已准备好。配置项目模型后，可以从一次讨论开始。`
-              : "创建项目后即可配置模型并开始对话。"}
-            <div className="evidence">
-              在原型页发送要求会生成新候选；其他页面问答会参考已审核的项目理解。模型输入与回复保存在当前版本的工作记录中。
-            </div>
-            {project && (
-              <button className="link" onClick={onSettings}>
-                配置模型
-              </button>
-            )}
-          </div>
-        )}
-        {error && (
+          ))}
+        {workflowStep !== "sources" && error && (
           <p className="error" role="alert">
             {error}
           </p>
         )}
       </div>
-      <div className="composer">
-        <div className="context-chip">
-          {project?.name ?? "尚未选择项目"}
-          {prototypeContext?.element &&
-            ` · ${prototypeContext.element.tag} #${prototypeContext.element.id}`}
-        </div>
-        {prototypeContext && (
-          <section className="element-editor">
-            <div className="element-editor-heading">
-              <strong>调整原型</strong>
-              <button
-                type="button"
-                disabled={running}
-                aria-label="元素拾取器"
-                aria-pressed={prototypeContext.picking}
-                onClick={() =>
-                  void prototypeContext
-                    .togglePicker()
-                    .catch((e) => setError(errorText(e)))
-                }
-              >
-                {prototypeContext.picking ? "结束拾取" : "⌖ 拾取元素"}
-              </button>
-            </div>
-            <small>
-              点击原型后逐条填写，最多 12 处，一起提交。切换原型将清空选择。
-            </small>
-            <div className="element-prompt-list">
-              {targets.map((item, index) => (
-                <div className="element-prompt" key={item.element.id}>
-                  <div>
-                    <strong>
-                      {index + 1}.{" "}
-                      {item.element.text.slice(0, 45) || item.element.tag}
-                    </strong>
-                    <button
-                      type="button"
+      {workflowStep !== "sources" && (
+        <div className="composer">
+          <div className="context-chip">
+            {project?.name ?? "尚未选择项目"}
+            {prototypeContext?.element &&
+              ` · ${prototypeContext.element.tag} #${prototypeContext.element.id}`}
+          </div>
+          {prototypeContext && (
+            <section className="element-editor">
+              <div className="element-editor-heading">
+                <strong>调整原型</strong>
+                <button
+                  type="button"
+                  disabled={running}
+                  aria-label="元素拾取器"
+                  aria-pressed={prototypeContext.picking}
+                  onClick={() =>
+                    void prototypeContext
+                      .togglePicker()
+                      .catch((e) => setError(errorText(e)))
+                  }
+                >
+                  {prototypeContext.picking ? "结束拾取" : "⌖ 拾取元素"}
+                </button>
+              </div>
+              <small>
+                点击原型后逐条填写，最多 12 处，一起提交。切换原型将清空选择。
+              </small>
+              <div className="element-prompt-list">
+                {targets.map((item, index) => (
+                  <div className="element-prompt" key={item.element.id}>
+                    <div>
+                      <strong>
+                        {index + 1}.{" "}
+                        {item.element.text.slice(0, 45) || item.element.tag}
+                      </strong>
+                      <button
+                        type="button"
+                        disabled={running}
+                        aria-label={`移除元素 ${index + 1}`}
+                        onClick={() =>
+                          setTargets((items) =>
+                            items.filter(
+                              (x) => x.element.id !== item.element.id,
+                            ),
+                          )
+                        }
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <small title={item.element.id}>
+                      {item.element.tag} · #{item.element.id}
+                    </small>
+                    <textarea
+                      aria-label={`元素 ${index + 1} 修改要求`}
+                      placeholder="仅针对这个元素的修改要求…"
+                      rows={2}
+                      maxLength={2000}
                       disabled={running}
-                      aria-label={`移除元素 ${index + 1}`}
-                      onClick={() =>
+                      value={item.prompt}
+                      onChange={(e) =>
                         setTargets((items) =>
-                          items.filter((x) => x.element.id !== item.element.id),
+                          items.map((x) =>
+                            x.element.id === item.element.id
+                              ? { ...x, prompt: e.target.value }
+                              : x,
+                          ),
                         )
                       }
-                    >
-                      ×
-                    </button>
+                    />
                   </div>
-                  <small title={item.element.id}>
-                    {item.element.tag} · #{item.element.id}
-                  </small>
-                  <textarea
-                    aria-label={`元素 ${index + 1} 修改要求`}
-                    placeholder="仅针对这个元素的修改要求…"
-                    rows={2}
-                    maxLength={2000}
-                    disabled={running}
-                    value={item.prompt}
-                    onChange={(e) =>
-                      setTargets((items) =>
-                        items.map((x) =>
-                          x.element.id === item.element.id
-                            ? { ...x, prompt: e.target.value }
-                            : x,
-                        ),
-                      )
-                    }
-                  />
-                </div>
-              ))}
-            </div>
-            {!!targets.length && (
+                ))}
+              </div>
+              {!!targets.length && (
+                <small>
+                  已选 {targets.length}/12 处 · 每处都填写后可统一提交
+                </small>
+              )}
+            </section>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send();
+            }}
+          >
+            <textarea
+              aria-label="修改要求"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              disabled={!project || running}
+              placeholder={
+                prototypeContext
+                  ? targets.length
+                    ? "整体补充要求（可选）…"
+                    : "描述你希望如何调整当前页面…"
+                  : "描述你的产品问题…"
+              }
+              rows={targets.length ? 2 : 4}
+              maxLength={3000}
+            />
+            <div className="composer-actions">
               <small>
-                已选 {targets.length}/12 处 · 每处都填写后可统一提交
+                {prototypeContext
+                  ? "修改当前原型 · 自动保存新版本"
+                  : "单次问答 · 可查看工作记录"}
               </small>
-            )}
-          </section>
-        )}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send();
-          }}
-        >
-          <textarea
-            aria-label="修改要求"
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            disabled={!project || running}
-            placeholder={
-              prototypeContext
-                ? targets.length
-                  ? "整体补充要求（可选）…"
-                  : "描述你希望如何调整当前页面…"
-                : "描述你的产品问题…"
-            }
-            rows={targets.length ? 2 : 4}
-            maxLength={3000}
-          />
-          <div className="composer-actions">
-            <small>
-              {prototypeContext
-                ? "修改当前原型 · 自动保存新版本"
-                : "单次问答 · 可查看工作记录"}
-            </small>
-            {running ? (
-              <button
-                type="button"
-                onClick={() =>
-                  project &&
-                  (prototypeContext
-                    ? desktop().workbench.cancel(project.id)
-                    : desktop().models.cancel(project.id)
-                  ).catch((e) => setError(errorText(e)))
-                }
-              >
-                取消
-              </button>
-            ) : (
-              <button
-                className={targets.length ? "primary" : "send"}
-                aria-label="发送修改要求"
-                disabled={!canSend}
-              >
-                {targets.length ? `提交 ${targets.length} 处` : "↑"}
-              </button>
-            )}
-          </div>
-        </form>
-      </div>
+              {running ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    project &&
+                    (prototypeContext
+                      ? desktop().workbench.cancel(project.id)
+                      : desktop().models.cancel(project.id)
+                    ).catch((e) => setError(errorText(e)))
+                  }
+                >
+                  取消
+                </button>
+              ) : (
+                <button
+                  className={targets.length ? "primary" : "send"}
+                  aria-label="发送修改要求"
+                  disabled={!canSend}
+                >
+                  {targets.length ? `提交 ${targets.length} 处` : "↑"}
+                </button>
+              )}
+            </div>
+          </form>
+        </div>
+      )}
     </aside>
   );
 }

@@ -59,7 +59,7 @@ export function ProjectSources({ projectId }: { projectId: string }) {
         </div>
       ))}
       {!sources.length && (
-        <p className="muted">还没有资料。网页采集功能正在接入。</p>
+        <p className="muted">尚未导入资料。没有交接文件也可以跳过这一步。</p>
       )}
       {error && (
         <p className="error" role="alert">

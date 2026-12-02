@@ -1,7 +1,11 @@
 import { ReleaseSettings } from "./components/ReleaseSettings";
 import { Skills } from "./components/Skills";
 import { Documents } from "./components/Documents";
-import { Workbench, type PrototypeContext } from "./components/Workbench";
+import {
+  Workbench,
+  type PrototypeContext,
+  type WorkbenchStep,
+} from "./components/Workbench";
 import { TaskHistory } from "./components/TaskHistory";
 import { AgentPanel } from "./components/AgentPanel";
 import { useEffect, useState } from "react";
@@ -43,6 +47,8 @@ export function App() {
     [prototypeContext, setPrototypeContext] = useState<PrototypeContext | null>(
       null,
     );
+  const [workflowStep, setWorkflowStep] = useState<WorkbenchStep>("sources");
+  const [rightCollapsed, setRightCollapsed] = useState(false);
   const project = state.projects.find((p) => p.id === state.activeProjectId);
   const release = state.releases.find((r) => r.id === state.activeReleaseId);
   const contextProject =
@@ -118,7 +124,9 @@ export function App() {
         ? "版本设置"
         : (navigation.find((v) => v[0] === view)?.[2] ?? "项目设置");
   return (
-    <div className={`app ${collapsed ? "nav-collapsed" : ""}`}>
+    <div
+      className={`app ${collapsed ? "nav-collapsed" : ""} ${view === "workbench" ? "canvas-layout" : ""} ${view === "workbench" && rightCollapsed ? "rightbar-collapsed" : ""}`}
+    >
       <header className="titlebar">
         <button
           className="icon"
@@ -135,6 +143,15 @@ export function App() {
         </strong>
         <span className="title-path">你的产品工作空间</span>
         <span className="demo-badge">本地项目 · 开发预览</span>
+        {view === "workbench" && (
+          <button
+            className="quiet"
+            aria-label={rightCollapsed ? "展开 AI 工具栏" : "收起 AI 工具栏"}
+            onClick={() => setRightCollapsed(!rightCollapsed)}
+          >
+            {rightCollapsed ? "显示 AI" : "收起 AI"}
+          </button>
+        )}
       </header>
       <aside className="sidebar">
         <div className="project-label">
@@ -325,6 +342,7 @@ export function App() {
               projectId={release.id}
               visible={!creating && !creatingRelease}
               onContext={setPrototypeContext}
+              onStep={setWorkflowStep}
             />
           ) : (
             <article className="paper">
@@ -358,6 +376,7 @@ export function App() {
         project={contextProject}
         onSettings={() => setView("settings")}
         prototypeContext={view === "workbench" ? prototypeContext : null}
+        workflowStep={view === "workbench" ? workflowStep : undefined}
       />
       {creatingRelease && (
         <div className="release-modal">

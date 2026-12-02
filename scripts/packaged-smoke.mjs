@@ -74,7 +74,13 @@ try {
     env,
   });
   verifyRuntime(appRoot, manifest);
-  for (const name of ["source-workbench.png", "source-preview.png"]) {
+  for (const name of [
+    "source-workbench.png",
+    "source-preview.png",
+    "floating-canvas-shell.png",
+    "floating-canvas-preview.png",
+    "handoff-step.png",
+  ]) {
     const screenshot = join(work, "docs/verification", name);
     if (existsSync(screenshot))
       cpSync(screenshot, resolve("docs/verification", name));

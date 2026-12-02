@@ -193,7 +193,14 @@ export interface DesktopBridge {
     cancel(id: string): Promise<void>;
     loadPrototype(id: string, versionId: string): Promise<RestoreResult | null>;
     details(id: string, versionId: string): Promise<PrototypeDetails | null>;
-    showPrototype(id: string, bounds: SurfaceBounds): Promise<void>;
+    showPrototype(
+      id: string,
+      bounds: SurfaceBounds,
+      camera?: import("./workbench.js").CanvasCamera,
+    ): Promise<void>;
+    onCanvasGesture(
+      callback: (gesture: import("./workbench.js").CanvasGesture) => void,
+    ): () => void;
     approve(id: string, versionId: string): Promise<PrototypeVersion>;
     restore(id: string, versionId: string): Promise<PrototypeVersion>;
     onProgress(callback: (event: GenerationProgress) => void): () => void;

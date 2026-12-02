@@ -1,4 +1,126 @@
-// Runs before generated scripts, in Electron's isolated preload world. No IPC or Node bridge.
+// Isolated preload. Only bounded camera gestures leave this view; no API is exposed to page scripts.
+import { ipcRenderer } from "electron";
+let canvasHand = false,
+  canvasSpace = false,
+  canvasPointer: { x: number; y: number } | null = null,
+  suppressCanvasClick = false;
+const editable = (target: EventTarget | null) =>
+  target instanceof Element &&
+  !!target.closest('input,textarea,select,[contenteditable="true"]');
+const canvasCursor = () => {
+  document.documentElement.style.cursor =
+    canvasHand || canvasSpace ? "grab" : "";
+};
+ipcRenderer.on("canvas:drag-mode", (_event, value: unknown) => {
+  canvasHand = value === true;
+  canvasPointer = null;
+  canvasCursor();
+});
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.code === "Space" && !editable(e.target) && e.isTrusted) {
+      canvasSpace = true;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      canvasCursor();
+    }
+  },
+  true,
+);
+window.addEventListener(
+  "keyup",
+  (e) => {
+    if (e.code === "Space") {
+      canvasSpace = false;
+      canvasPointer = null;
+      canvasCursor();
+    }
+  },
+  true,
+);
+window.addEventListener("blur", () => {
+  canvasSpace = false;
+  canvasPointer = null;
+  canvasCursor();
+});
+window.addEventListener(
+  "pointerdown",
+  (e) => {
+    if (e.isTrusted && (canvasHand || canvasSpace || e.button === 1)) {
+      canvasPointer = { x: e.screenX, y: e.screenY };
+      if (e.target instanceof Element) e.target.setPointerCapture(e.pointerId);
+      suppressCanvasClick = true;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  },
+  true,
+);
+window.addEventListener(
+  "pointermove",
+  (e) => {
+    if (canvasPointer && e.isTrusted) {
+      const dx = e.screenX - canvasPointer.x,
+        dy = e.screenY - canvasPointer.y;
+      canvasPointer = { x: e.screenX, y: e.screenY };
+      if (Math.abs(dx) <= 2000 && Math.abs(dy) <= 2000)
+        ipcRenderer.send("preview:canvas-gesture", { kind: "pan", dx, dy });
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  },
+  true,
+);
+window.addEventListener(
+  "pointerup",
+  (e) => {
+    if (canvasPointer) {
+      canvasPointer = null;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setTimeout(() => {
+        suppressCanvasClick = false;
+      }, 0);
+    }
+  },
+  true,
+);
+window.addEventListener(
+  "pointercancel",
+  () => {
+    canvasPointer = null;
+    suppressCanvasClick = false;
+  },
+  true,
+);
+window.addEventListener(
+  "click",
+  (e) => {
+    if (suppressCanvasClick || canvasHand || canvasSpace) {
+      suppressCanvasClick = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  },
+  true,
+);
+window.addEventListener(
+  "wheel",
+  (e) => {
+    if (e.isTrusted && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      ipcRenderer.send("preview:canvas-gesture", {
+        kind: "zoom",
+        delta: Math.max(-1000, Math.min(1000, e.deltaY)),
+        x: e.clientX,
+        y: e.clientY,
+      });
+    }
+  },
+  { capture: true, passive: false },
+);
 const state = {
   enabled: false,
   selected: null as null | {

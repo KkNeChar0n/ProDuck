@@ -1530,3 +1530,209 @@ dialog::backdrop {
     grid-template-columns: 0 minmax(0, 1fr) 350px;
   }
 }
+
+/* Floating tools share one canvas coordinate space; panel visibility never resizes the artboard. */
+.app.canvas-layout {
+  position: relative;
+  display: block;
+  height: 100vh;
+  min-height: 640px;
+  overflow: hidden;
+}
+.canvas-layout .titlebar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 52px;
+  z-index: 30;
+  background: var(--paper);
+}
+.canvas-layout > .workspace {
+  position: absolute;
+  inset: 52px 0 0;
+  width: auto;
+  min-width: 0;
+  padding: 0;
+}
+.canvas-layout > .sidebar,
+.canvas-layout > .agent-panel {
+  position: absolute;
+  top: 68px;
+  bottom: 16px;
+  z-index: 20;
+  border: 1px solid #d9dccf;
+  border-radius: 14px;
+  box-shadow:
+    0 8px 28px #293b2515,
+    0 1px 4px #293b2510;
+  background: var(--panel);
+}
+.canvas-layout > .sidebar {
+  left: 16px;
+  width: 206px;
+  overflow: auto;
+}
+.canvas-layout > .agent-panel {
+  right: 16px;
+  width: 390px;
+  overflow: hidden;
+}
+.app.canvas-layout.nav-collapsed .sidebar,
+.app.canvas-layout.rightbar-collapsed .agent-panel {
+  display: none;
+}
+.canvas-layout .agent-panel > header {
+  padding: 16px;
+}
+.canvas-layout .source-steps {
+  top: -12px;
+  background: var(--panel);
+}
+.canvas-layout .source-workflow {
+  margin-bottom: 0;
+  border-bottom: 0;
+  padding-bottom: 8px;
+}
+.canvas-layout .source-workflow .paper h2 {
+  font-size: 17px;
+}
+.work-records {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 10px;
+  font-size: 12px;
+}
+.work-records > summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 5px 0;
+}
+.work-records .model-work {
+  margin-top: 12px;
+}
+.prototype-canvas {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  position: relative;
+  overflow: hidden;
+  background-color: #eaece5;
+  background-image: radial-gradient(#aab4a766 0.8px, transparent 0.8px);
+  background-size: 20px 20px;
+  touch-action: none;
+}
+.prototype-canvas.is-panning {
+  cursor: grab;
+}
+.prototype-canvas.is-panning:active {
+  cursor: grabbing;
+}
+.prototype-artboard {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  background: white;
+  box-shadow: 0 3px 18px #273d281c;
+  border: 1px solid #d0d5c9;
+  pointer-events: none;
+}
+.artboard-label {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  font-size: 14px;
+  color: #586253;
+  white-space: nowrap;
+}
+.prototype-artboard > p {
+  text-align: center;
+  margin-top: 60px;
+  color: var(--muted);
+}
+.canvas-start {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  color: #596052;
+  width: 360px;
+  pointer-events: none;
+}
+.canvas-start h2 {
+  font-size: 22px;
+  font-weight: 500;
+}
+.canvas-controls {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px;
+  border: 1px solid #d3d9cc;
+  background: #fafbf7;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px #23391c18;
+  white-space: nowrap;
+}
+.canvas-controls button {
+  padding: 7px 9px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 12px;
+}
+.canvas-controls button:hover,
+.canvas-controls button[aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--green);
+}
+.canvas-scale {
+  min-width: 42px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.canvas-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+}
+.canvas-help {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  color: #697262;
+  pointer-events: none;
+}
+@media (min-width: 1500px) {
+  .canvas-layout > .agent-panel {
+    width: 410px;
+  }
+  .canvas-layout > .sidebar {
+    width: 220px;
+  }
+}
+@media (max-width: 1100px) {
+  .canvas-layout > .agent-panel {
+    width: 340px;
+  }
+  .canvas-layout > .sidebar {
+    width: 170px;
+  }
+  .canvas-controls {
+    left: 45%;
+  }
+  .canvas-controls button {
+    padding: 6px;
+  }
+}
+.prototype-canvas .canvas-controls,
+.prototype-canvas .canvas-start {
+  left: var(--canvas-center, 50%);
+}

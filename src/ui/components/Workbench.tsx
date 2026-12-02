@@ -1,3 +1,4 @@
+import { PrototypeCanvas } from "./PrototypeCanvas";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
@@ -10,6 +11,7 @@ import type { SourceProjectState } from "../../contracts/source-project";
 import { desktop, errorText } from "../bridge";
 import { ProjectSources } from "./ProjectSources";
 import { PrototypeChecks } from "./PrototypeChecks";
+export type WorkbenchStep = "sources" | "understand" | "draw";
 export interface PrototypeContext {
   element?: ElementSelection | null;
   picks: ElementSelection[];
@@ -23,13 +25,15 @@ export function Workbench({
   projectId,
   visible,
   onContext,
+  onStep,
 }: {
   projectId: string;
   visible: boolean;
   onContext: (v: PrototypeContext | null) => void;
+  onStep: (step: WorkbenchStep) => void;
 }) {
   const [host, setHost] = useState<HTMLElement | null>(null),
-    [step, setStep] = useState("sources"),
+    [step, setStep] = useState<WorkbenchStep>("sources"),
     [path, setPath] = useState(""),
     [state, setState] = useState<SourceProjectState | null>(null),
     [memory, setMemory] = useState(""),
@@ -45,8 +49,7 @@ export function Workbench({
     [notice, setNotice] = useState(""),
     [compareId, setCompareId] = useState(""),
     [comparison, setComparison] = useState<PrototypeComparison | null>(null);
-  const surface = useRef<HTMLDivElement>(null),
-    known = useRef(""),
+  const known = useRef(""),
     memorySource = useRef("");
   const current = versions.find((v) => v.id === selected),
     running = state?.task?.state === "running";
@@ -54,6 +57,14 @@ export function Workbench({
     await desktop().workbench.selectionMode(projectId, !picking);
     setPicking(!picking);
   }, [projectId, picking]);
+  useEffect(() => {
+    onStep(step);
+    if (step !== "draw" && picking) {
+      void desktop().workbench.selectionMode(projectId, false);
+      setPicking(false);
+      setPicks([]);
+    }
+  }, [step, onStep, projectId, picking]);
   async function perform(action: () => Promise<unknown>) {
     setBusy(true);
     setError("");
@@ -129,33 +140,6 @@ export function Workbench({
     };
   }, [projectId, selected]);
   useEffect(() => {
-    if (!visible || !ready || !surface.current) {
-      void desktop().workbench.hide();
-      return;
-    }
-    const update = () => {
-      const r = surface.current!.getBoundingClientRect();
-      if (!r.width || !r.height) return;
-      void desktop()
-        .workbench.showPrototype(projectId, {
-          x: r.x,
-          y: r.y,
-          width: r.width,
-          height: r.height,
-        })
-        .catch((e) => setError(errorText(e)));
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(surface.current);
-    window.addEventListener("resize", update);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", update);
-      void desktop().workbench.hide();
-    };
-  }, [projectId, ready, visible]);
-  useEffect(() => {
     if (!picking || !ready) return;
     let active = true;
     const timer = setInterval(
@@ -175,7 +159,7 @@ export function Workbench({
   }, [projectId, selected, picking, ready]);
   useEffect(() => {
     onContext(
-      ready && current
+      step === "draw" && ready && current
         ? {
             versionId: current.id,
             contentHash: current.contentHash,
@@ -187,7 +171,7 @@ export function Workbench({
           }
         : null,
     );
-  }, [ready, current, picks, picking, togglePicker, onContext]);
+  }, [step, ready, current, picks, picking, togglePicker, onContext]);
   const controls = (
     <section className="source-workflow">
       <nav className="source-steps" aria-label="原型工作流程">
@@ -199,7 +183,7 @@ export function Workbench({
           <button
             key={key}
             className={step === key ? "active" : ""}
-            onClick={() => setStep(key)}
+            onClick={() => setStep(key as WorkbenchStep)}
           >
             {label}
           </button>
@@ -212,9 +196,22 @@ export function Workbench({
       )}
       {step === "sources" && (
         <>
-          <h3>从本地源码开始</h3>
+          <ProjectSources projectId={projectId} />
+          <div className="source-actions">
+            <button className="primary" onClick={() => setStep("understand")}>
+              继续理解产品
+            </button>
+            <button className="quiet" onClick={() => setStep("understand")}>
+              跳过，暂无交接资料
+            </button>
+          </div>
+        </>
+      )}
+      {step === "understand" && (
+        <>
+          <h3>理解产品</h3>
           <p className="muted">
-            选择 Vue 3 前端项目。源码只读复制，原型使用模拟接口。
+            从源码梳理模块职能，结合交接资料生成理解。审核后保存为版本记忆。
           </p>
           <label>
             本地项目目录
@@ -264,18 +261,6 @@ export function Workbench({
               已导入 {state.snapshot.name} · {state.snapshot.pages.length} 页
             </p>
           )}
-          <details>
-            <summary>交接资料（可选）</summary>
-            <ProjectSources projectId={projectId} />
-          </details>
-        </>
-      )}
-      {step === "understand" && (
-        <>
-          <h3>理解产品</h3>
-          <p className="muted">
-            从源码梳理模块职能，结合交接资料生成理解。审核后保存为版本记忆。
-          </p>
           {state?.snapshot ? (
             <>
               <p>
@@ -325,7 +310,9 @@ export function Workbench({
               )}
             </>
           ) : (
-            <button onClick={() => setStep("sources")}>先导入源码</button>
+            <p className="muted">
+              填写目录或选择文件夹后开始理解。交接资料可随后补充。
+            </p>
           )}
         </>
       )}
@@ -385,52 +372,54 @@ export function Workbench({
           </div>
         </>
       )}
-      {state?.task && (
-        <div className="source-task" role="status">
-          <strong>
-            {running
-              ? "正在处理"
-              : state.task.state === "succeeded"
-                ? "任务完成"
-                : state.task.state === "cancelled"
-                  ? "已停止"
-                  : "未完成"}
-          </strong>
-          <p>{state.task.message}</p>
-          {running && (
-            <small>
-              模型已输出 {state.task.characters.toLocaleString()} 字符
-            </small>
-          )}
-          {running ? (
-            <button
-              onClick={() =>
-                void perform(async () => {
-                  await desktop().sourceProject.cancel(projectId);
-                  await refresh();
-                })
-              }
-            >
-              停止
-            </button>
-          ) : (
-            ["failed", "cancelled"].includes(state.task.state) && (
+      {state?.task &&
+        ((step === "understand" && state.task.action === "understand") ||
+          (step === "draw" && state.task.action !== "understand")) && (
+          <div className="source-task" role="status">
+            <strong>
+              {running
+                ? "正在处理"
+                : state.task.state === "succeeded"
+                  ? "任务完成"
+                  : state.task.state === "cancelled"
+                    ? "已停止"
+                    : "未完成"}
+            </strong>
+            <p>{state.task.message}</p>
+            {running && (
+              <small>
+                模型已输出 {state.task.characters.toLocaleString()} 字符
+              </small>
+            )}
+            {running ? (
               <button
-                disabled={busy}
                 onClick={() =>
                   void perform(async () => {
-                    await desktop().sourceProject.retry(projectId);
+                    await desktop().sourceProject.cancel(projectId);
                     await refresh();
                   })
                 }
               >
-                重试此任务
+                停止
               </button>
-            )
-          )}
-        </div>
-      )}
-      {selected && (
+            ) : (
+              ["failed", "cancelled"].includes(state.task.state) && (
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    void perform(async () => {
+                      await desktop().sourceProject.retry(projectId);
+                      await refresh();
+                    })
+                  }
+                >
+                  重试此任务
+                </button>
+              )
+            )}
+          </div>
+        )}
+      {step === "draw" && selected && (
         <details className="source-version-tools">
           <summary>
             当前原型 · {current?.approved ? "已通过" : "候选待审核"}
@@ -566,15 +555,22 @@ export function Workbench({
   );
   return (
     <>
-      <div ref={surface} className="source-prototype-canvas">
-        {!ready && (
-          <div className="source-canvas-empty">
-            <span>Produck</span>
-            <h2>{selected ? "正在载入原型…" : "让源码成为可操作的原型"}</h2>
-            <p>在右侧导入项目、审核理解，然后逐页制作。</p>
-          </div>
-        )}
-      </div>
+      <PrototypeCanvas
+        projectId={projectId}
+        versionId={selected}
+        ready={ready}
+        visible={visible}
+        viewport={details?.page?.viewport}
+        title={details?.page?.title}
+        picking={picking}
+        onError={setError}
+        onDrag={() => {
+          if (picking) {
+            void desktop().workbench.selectionMode(projectId, false);
+            setPicking(false);
+          }
+        }}
+      />
       {host && visible && createPortal(controls, host)}
     </>
   );

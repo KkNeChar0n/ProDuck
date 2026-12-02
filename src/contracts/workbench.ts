@@ -151,3 +151,15 @@ export interface PrototypeCheck {
   checkedAt: string;
   contentHash: string;
 }
+
+export interface CanvasCamera {
+  x: number;
+  y: number;
+  zoom: number;
+  width: number;
+  height: number;
+  dragging: boolean;
+}
+export type CanvasGesture =
+  | { kind: "pan"; dx: number; dy: number }
+  | { kind: "zoom"; delta: number; x: number; y: number };

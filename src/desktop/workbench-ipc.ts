@@ -411,11 +411,19 @@ export function registerWorkbenchIpc(
       return saved ? preview.restoreState(saved) : null;
     },
   );
-  ipcMain.handle("prototypes:show", (e, id: string, bounds: SurfaceBounds) => {
-    trusted(e, id);
-    if (previewProject !== id) throw new Error("请先加载当前项目的原型");
-    preview.show(bounds);
-  });
+  ipcMain.handle(
+    "prototypes:show",
+    (
+      e,
+      id: string,
+      bounds: SurfaceBounds,
+      camera?: import("../contracts/workbench.js").CanvasCamera,
+    ) => {
+      trusted(e, id);
+      if (previewProject !== id) throw new Error("请先加载当前项目的原型");
+      preview.show(bounds, camera);
+    },
+  );
   ipcMain.handle("prototypes:checks", (e, id: string, versionId: string) => {
     trusted(e, id);
     return versions.checks(id, versionId);
@@ -498,6 +506,6 @@ export function registerWorkbenchIpc(
     documents.close();
     generator.close();
     await sourceProject.close();
-    preview.close();
+    preview.dispose();
   };
 }
