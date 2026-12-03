@@ -63,10 +63,11 @@ export class PrototypeRepository {
     if (
       !/<html[\s>]/i.test(html) ||
       !/<\/html>/i.test(html) ||
-      Buffer.byteLength(html) > (details?.sourceProject ? 12 : 2) * 1024 * 1024
+      Buffer.byteLength(html) >
+        (details?.bundle ? 30 : details?.sourceProject ? 12 : 2) * 1024 * 1024
     )
       throw new Error(
-        `没有完整 HTML，或文件超过 ${details?.sourceProject ? 12 : 2} MB`,
+        `没有完整 HTML，或文件超过 ${details?.bundle ? 30 : details?.sourceProject ? 12 : 2} MB`,
       );
     const id = randomUUID(),
       relativePath = `prototypes/${id}.html`,

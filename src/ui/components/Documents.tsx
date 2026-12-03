@@ -65,6 +65,30 @@ export function Documents({ projectId }: { projectId: string }) {
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
+      {draft && (
+        <button
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError("");
+            try {
+              const count = await desktop().versionWorkflow.suggestNotes(
+                projectId,
+                draft.id,
+              );
+              setNotice(
+                `已提取 ${count} 条定位说明并生成带标记的版本 HTML。请回工作台检查说明，再准备发布审阅包。`,
+              );
+            } catch (e) {
+              setError(errorText(e));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          从此 PRD 提取定位说明
+        </button>
+      )}
       <label>
         批准版本
         <select

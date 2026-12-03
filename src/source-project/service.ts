@@ -1,3 +1,4 @@
+import { readWorkflow, requirePhase } from "./workflow-state.js";
 import { describePage } from "./page-description.js";
 import { UnderstandingRepository } from "../discovery/repository.js";
 import { existsSync, readFileSync } from "node:fs";
@@ -24,7 +25,7 @@ const digest = (text: string) =>
 interface State extends SourceProjectState {
   snapshot: SourceSnapshot | null;
 }
-interface Revision {
+export interface Revision {
   snapshot: SourceSnapshot;
   pageId: string;
   mocks: SourceMocks;
@@ -86,6 +87,7 @@ export class SourceProjectService {
     atomicWrite(this.path(id), JSON.stringify(state, null, 2));
   }
   import(id: string, path: string) {
+    requirePhase(this.projects.context(id).workspace, ["understand"]);
     if (this.running.has(id)) throw new Error("请先停止当前任务");
     const snapshot = importSource(path, this.projects.context(id).workspace);
     const state: State = { snapshot, memory: "", candidates: {} };
@@ -215,6 +217,7 @@ export class SourceProjectService {
     return output;
   }
   understand(id: string) {
+    requirePhase(this.projects.context(id).workspace, ["understand"]);
     return this.run(
       id,
       {
@@ -254,6 +257,7 @@ export class SourceProjectService {
     );
   }
   approveMemory(id: string, markdown: string) {
+    requirePhase(this.projects.context(id).workspace, ["understand"]);
     const state = this.state(id);
     if (this.running.has(id)) throw new Error("请先等待当前任务结束");
     if (!markdown.trim() || markdown.length > 80000)
@@ -294,6 +298,7 @@ export class SourceProjectService {
     return v;
   }
   generate(id: string, pageId: string) {
+    requirePhase(this.projects.context(id).workspace, ["understand"]);
     return this.run(
       id,
       {
@@ -396,32 +401,80 @@ export class SourceProjectService {
     state.candidates[page.id] = version.id;
     return version;
   }
-  async previewHtml(id: string, versionId: string): Promise<string> {
-    const html = this.versions.read(id, versionId);
-    if (
-      !this.versions.details(id, versionId)?.sourceProject ||
-      html.includes('id="produck-offline-banner"')
-    )
-      return html;
-    // Rebuild old previews locally using their exact saved sources and overrides.
-    // No model call, no new version, and no changes to the approved source artifact.
-    const revision: Revision = JSON.parse(
+  revision(id: string, versionId: string): Revision {
+    this.versions.read(id, versionId);
+    return JSON.parse(
       readFileSync(this.path(id, `revisions/${versionId}.json`), "utf8"),
     );
-    const page = revision.snapshot.pages.find(
-      (page) => page.id === revision.pageId,
-    );
-    if (!page) throw new Error("原型源码页面不存在，请重新导入源码");
+  }
+  async seed(
+    id: string,
+    revision: Revision,
+    baselineId?: string,
+    approved = false,
+  ) {
+    if (this.running.has(id)) throw new Error("请等待当前任务结束");
+    const state = this.state(id);
+    if (state.snapshot?.id !== revision.snapshot.id)
+      throw new Error("源码快照不匹配");
     const root = snapshotDirectory(
       this.projects.context(id).workspace,
       revision.snapshot,
     );
+    const page = revision.snapshot.pages.find((p) => p.id === revision.pageId)!;
+    const output = await compilePage(
+      root,
+      revision.snapshot,
+      page,
+      revision.mocks,
+      revision.overrides,
+    );
+    const version = this.create(
+      id,
+      state,
+      { ...revision, elements: output.elements, files: output.files },
+      output.html,
+      baselineId,
+      "独立复制已确认页面",
+    );
+    if (approved) this.versions.approve(id, version.id);
+    this.save(id, state);
+    return version;
+  }
+  async previewHtml(id: string, versionId: string): Promise<string> {
+    const html = this.versions.read(id, versionId);
+    if (!this.versions.details(id, versionId)?.sourceProject) return html;
+    const revision = this.revision(id, versionId);
+    const overlay = readWorkflow(this.projects.context(id).workspace).datasets[
+      revision.pageId
+    ];
+    if (!overlay && html.includes('id="produck-offline-banner"')) return html;
+    const page = revision.snapshot.pages.find((p) => p.id === revision.pageId)!;
+    const root = snapshotDirectory(
+      this.projects.context(id).workspace,
+      revision.snapshot,
+    );
+    const mocks = overlay
+      ? {
+          ...revision.mocks,
+          ...overlay,
+          responses: [
+            ...overlay.responses,
+            ...revision.mocks.responses.filter(
+              (r) =>
+                !overlay.responses.some(
+                  (o) => o.url === r.url && o.method === r.method,
+                ),
+            ),
+          ],
+        }
+      : revision.mocks;
     return (
       await compilePage(
         root,
         revision.snapshot,
         page,
-        revision.mocks,
+        mocks,
         revision.overrides,
       )
     ).html;
@@ -433,6 +486,16 @@ export class SourceProjectService {
     batch?: ElementPromptBatch,
     previewState?: import("../contracts/workbench.js").PreviewState,
   ) {
+    requirePhase(this.projects.context(id).workspace, [
+      "understand",
+      "iterate",
+    ]);
+    const workflow = readWorkflow(this.projects.context(id).workspace);
+    if (
+      workflow.phase === "iterate" &&
+      Object.values(workflow.baseline?.candidates ?? {}).includes(baselineId)
+    )
+      throw new Error("现状基线只读，请选择本版本的迭代副本进行修改");
     let created: PrototypeVersion | undefined;
     const state = await this.run(
       id,
@@ -543,6 +606,10 @@ export class SourceProjectService {
     return created;
   }
   restore(id: string, versionId: string) {
+    requirePhase(this.projects.context(id).workspace, [
+      "understand",
+      "iterate",
+    ]);
     if (this.running.has(id)) throw new Error("请先停止当前任务");
     this.versions.read(id, versionId);
     const revision: Revision = JSON.parse(
@@ -565,6 +632,10 @@ export class SourceProjectService {
     return version;
   }
   copy(target: string, source: string, versionId: string) {
+    requirePhase(this.projects.context(target).workspace, [
+      "understand",
+      "iterate",
+    ]);
     if (this.running.has(target)) throw new Error("请先停止目标版本任务");
     const html = this.versions.read(source, versionId);
     const revision: Revision = JSON.parse(

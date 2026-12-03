@@ -48,6 +48,7 @@ export interface DesktopInfo {
  * Legacy DTO projectId fields carry this execution scope for migrated receipts.
  */
 export interface DesktopBridge {
+  versionWorkflow: import("./version-workflow.js").VersionWorkflowBridge;
   sourceProject: import("./source-project.js").SourceProjectBridge;
   releases: {
     create(projectId: string, name: string): Promise<WorkspaceState>;

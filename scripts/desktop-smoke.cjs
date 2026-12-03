@@ -798,6 +798,169 @@ async function wait(check, label = "condition") {
     "docs/verification/handoff-step.png",
     (await window.capturePage()).toPNG(),
   );
+  const finalSource = await invoke("sourceProject.state", id);
+  for (const candidate of Object.values(finalSource.candidates)) {
+    await invoke("workbench.approve", id, candidate);
+  }
+  await invoke("versionWorkflow.freeze", id);
+  const frozen = await invoke("versionWorkflow.state", id);
+  assert.equal(frozen.phase, "data");
+  await invoke(
+    "versionWorkflow.dataset",
+    id,
+    pageId,
+    JSON.stringify({
+      responses: [
+        {
+          url: "/items",
+          method: "get",
+          data: [{ id: 8, name: "数据填充客户" }],
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    (await invoke("versionWorkflow.state", id)).baseline,
+    frozen.baseline,
+  );
+  await invoke("versionWorkflow.beginIteration", id, false);
+  const iteration = await invoke("sourceProject.state", id);
+  assert.notEqual(
+    iteration.candidates[pageId],
+    frozen.baseline.candidates[pageId],
+  );
+  await invoke("versionWorkflow.saveNote", id, {
+    pageId,
+    elementId: selectedId,
+    text: "点击后打开新增弹窗",
+  });
+  dialog.showSaveDialog = async () => ({ canceled: true });
+  const exported = await invoke("versionWorkflow.export", id);
+  const standalone = new BrowserWindow({
+    width: 1440,
+    height: 960,
+    show: true,
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  await standalone.loadFile(exported.path);
+  const exportedWc = standalone.webContents;
+  const exportedFrame = () =>
+    exportedWc.mainFrame.framesInSubtree.find((f) => f.name === pageId);
+  await wait(
+    () =>
+      exportedFrame()?.executeJavaScript("!!document.querySelector('#add')"),
+    "standalone Vue page",
+  );
+  assert.equal(
+    await exportedWc.executeJavaScript(
+      "document.body.classList.contains('notes-open')",
+    ),
+    false,
+  );
+  assert.equal(
+    await exportedFrame().executeJavaScript(
+      "document.body.innerText.includes('数据填充客户')",
+    ),
+    true,
+  );
+  await wait(
+    () =>
+      exportedFrame().executeJavaScript(
+        "!!document.querySelector('[aria-label=查看需求说明]:not([hidden])')",
+      ),
+    "annotation pin",
+  );
+  await exportedFrame().executeJavaScript(
+    "document.querySelector('[aria-label=查看需求说明]').click()",
+  );
+  await wait(
+    () =>
+      exportedWc.executeJavaScript(
+        "document.body.classList.contains('notes-open')",
+      ),
+    "annotation sidebar",
+  );
+  await exportedFrame().executeJavaScript(
+    "document.querySelector('#add').click()",
+  );
+  assert.equal(
+    await exportedFrame().executeJavaScript(
+      "document.querySelector('dialog').open",
+    ),
+    true,
+  );
+  await exportedWc.executeJavaScript(
+    `document.querySelector('#pages').value=${JSON.stringify(otherId)};document.querySelector('#pages').dispatchEvent(new Event('change'))`,
+  );
+  await wait(
+    () =>
+      exportedWc.mainFrame.framesInSubtree
+        .find((f) => f.name === otherId)
+        ?.executeJavaScript("document.body.innerText.includes('报表')"),
+    "second bundled page",
+  );
+  await exportedWc.executeJavaScript("document.querySelector('.note').click()");
+  await wait(
+    () =>
+      exportedWc.executeJavaScript(
+        `document.querySelector('#pages').value===${JSON.stringify(pageId)}`,
+      ),
+    "note selects its page",
+  );
+  await new Promise((r) => setTimeout(r, 350));
+  writeFileSync(
+    "docs/verification/version-workflow-export.png",
+    (await standalone.capturePage()).toPNG(),
+  );
+  standalone.destroy();
+  await invoke("workbench.loadPrototype", id, exported.versionId);
+  await wait(
+    () =>
+      preview()
+        ?.mainFrame.framesInSubtree.find((f) => f.name === pageId)
+        ?.executeJavaScript("!!document.querySelector('#add')"),
+    "bundle in secured workbench",
+  );
+  await invoke("documents.saveState", id, exported.versionId, "版本客户列表");
+  const bundleStates = await invoke("documents.states", id);
+  const bundleState = bundleStates.find(
+    (s) => s.versionId === exported.versionId,
+  );
+  assert(bundleState, "bundle screenshot saved");
+  assert(
+    bundleState.text.includes("数据填充客户"),
+    "document context contains nested page data",
+  );
+  const bundleDoc = await invoke(
+    "documents.generate",
+    id,
+    exported.versionId,
+    [bundleState.id],
+    "写版本 PRD",
+  );
+  assert(bundleDoc.markdown.includes("PRD"));
+  await wait(
+    () =>
+      wc.executeJavaScript("!!document.querySelector('.iteration-delivery')"),
+    "iteration controls visible",
+  );
+  await new Promise((r) => setTimeout(r, 350));
+  writeFileSync(
+    "docs/verification/version-workflow-preview.png",
+    (await preview().capturePage()).toPNG(),
+  );
+  writeFileSync(
+    "docs/verification/version-workflow-shell.png",
+    (await window.capturePage()).toPNG(),
+  );
+
+  console.log(
+    "PASS version workflow: frozen baseline, dataset isolation, independent copies, standalone multi-page Vue HTML, interactive notes",
+  );
   console.log(
     `PASS source desktop: import, memory, actual Vue, mock list/save, blocked network, page gate, element edit, original intact, docs, restore, retry, cancellation, full canvas; ${requestCount} fixture requests`,
   );

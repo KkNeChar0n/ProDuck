@@ -161,7 +161,7 @@ export function AgentPanel({
       </header>
       <div className="messages" aria-live="polite">
         <div id="workbench-controls" />
-        {workflowStep !== "sources" && project && (
+        {workflowStep !== "sources" && workflowStep !== "data" && project && (
           <details className="work-records" key={workflowStep}>
             <summary>查看模型工作记录</summary>
             <ModelWorkPanel
@@ -172,6 +172,7 @@ export function AgentPanel({
           </details>
         )}
         {workflowStep !== "sources" &&
+          workflowStep !== "data" &&
           (messages.length ? (
             messages
               .filter((m) => !workflowStep || m.stage === workflowStep)
@@ -202,13 +203,13 @@ export function AgentPanel({
               )}
             </div>
           ))}
-        {workflowStep !== "sources" && error && (
+        {workflowStep !== "sources" && workflowStep !== "data" && error && (
           <p className="error" role="alert">
             {error}
           </p>
         )}
       </div>
-      {workflowStep !== "sources" && (
+      {workflowStep !== "sources" && workflowStep !== "data" && (
         <div className="composer">
           <div className="context-chip">
             {project?.name ?? "尚未选择项目"}
@@ -218,7 +219,11 @@ export function AgentPanel({
           {prototypeContext && (
             <section className="element-editor">
               <div className="element-editor-heading">
-                <strong>调整原型</strong>
+                <strong>
+                  {prototypeContext.mode === "iteration"
+                    ? "设计本次变更"
+                    : "纠正复刻"}
+                </strong>
                 <button
                   type="button"
                   disabled={running}

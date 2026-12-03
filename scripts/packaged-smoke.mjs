@@ -81,6 +81,9 @@ try {
     "canvas-toolbar-overlap.png",
     "floating-canvas-preview.png",
     "handoff-step.png",
+    "version-workflow-export.png",
+    "version-workflow-shell.png",
+    "version-workflow-preview.png",
   ]) {
     const screenshot = join(work, "docs/verification", name);
     if (existsSync(screenshot))

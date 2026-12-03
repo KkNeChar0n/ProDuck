@@ -1,3 +1,6 @@
+import { DataFillPanel } from "./DataFillPanel";
+import { IterationDelivery } from "./IterationDelivery";
+import type { VersionWorkflowState } from "../../contracts/version-workflow";
 import { PrototypeCanvas } from "./PrototypeCanvas";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -11,8 +14,10 @@ import type { SourceProjectState } from "../../contracts/source-project";
 import { desktop, errorText } from "../bridge";
 import { ProjectSources } from "./ProjectSources";
 import { PrototypeChecks } from "./PrototypeChecks";
-export type WorkbenchStep = "sources" | "understand" | "draw";
+export type WorkbenchStep =
+  "sources" | "understand" | "draw" | "data" | "iterate";
 export interface PrototypeContext {
+  mode?: "correction" | "iteration";
   element?: ElementSelection | null;
   picks: ElementSelection[];
   picking: boolean;
@@ -26,13 +31,25 @@ export function Workbench({
   visible,
   onContext,
   onStep,
+  onDocuments,
 }: {
   projectId: string;
   visible: boolean;
   onContext: (v: PrototypeContext | null) => void;
   onStep: (step: WorkbenchStep) => void;
+  onDocuments: () => void;
 }) {
   const [host, setHost] = useState<HTMLElement | null>(null),
+    [workflow, setWorkflow] = useState<VersionWorkflowState>({
+      phase: "understand",
+      datasets: {},
+      notes: [],
+    }),
+    [references, setReferences] = useState<
+      { id: string; name: string; pages: number }[]
+    >([]),
+    [importMode, setImportMode] = useState("full"),
+    [referenceId, setReferenceId] = useState(""),
     [step, setStep] = useState<WorkbenchStep>("sources"),
     [path, setPath] = useState(""),
     [state, setState] = useState<SourceProjectState | null>(null),
@@ -64,7 +81,7 @@ export function Workbench({
   }, [projectId, picking]);
   useEffect(() => {
     onStep(step);
-    if (step !== "draw" && picking) {
+    if (!["draw", "iterate"].includes(step) && picking) {
       void desktop().workbench.selectionMode(projectId, false);
       setPicking(false);
       setPicks([]);
@@ -82,12 +99,25 @@ export function Workbench({
     }
   }
   const refresh = useCallback(async () => {
-    const [s, v] = await Promise.all([
+    const [s, v, w, refs] = await Promise.all([
       desktop().sourceProject.state(projectId),
       desktop().workbench.versions(projectId),
+      desktop().versionWorkflow.state(projectId),
+      desktop().versionWorkflow.references(projectId),
     ]);
     setState(s);
     setVersions(v);
+    setWorkflow(w);
+    setReferences(refs);
+    setStep((previous) =>
+      w.phase === "data"
+        ? "data"
+        : w.phase === "iterate"
+          ? "iterate"
+          : ["data", "iterate"].includes(previous)
+            ? "sources"
+            : previous,
+    );
     if (s.memory !== memorySource.current) {
       memorySource.current = s.memory;
       setMemory(s.memory);
@@ -144,7 +174,7 @@ export function Workbench({
     return () => {
       alive = false;
     };
-  }, [projectId, selected, reload]);
+  }, [projectId, selected, reload, JSON.stringify(workflow.datasets)]);
   useEffect(() => {
     if (!ready || !selected) return;
     let alive = true,
@@ -191,8 +221,18 @@ export function Workbench({
   }, [projectId, selected, picking, ready]);
   useEffect(() => {
     onContext(
-      step === "draw" && ready && current
+      ["draw", "iterate"].includes(step) &&
+        ready &&
+        current &&
+        !details?.bundle &&
+        !(
+          workflow.phase === "iterate" &&
+          Object.values(workflow.baseline?.candidates ?? {}).includes(
+            current.id,
+          )
+        )
         ? {
+            mode: workflow.phase === "iterate" ? "iteration" : "correction",
             versionId: current.id,
             contentHash: current.contentHash,
             captureId: current.sourceRefs[0] ?? "",
@@ -203,30 +243,53 @@ export function Workbench({
           }
         : null,
     );
-  }, [step, ready, current, picks, picking, togglePicker, onContext]);
+  }, [
+    step,
+    ready,
+    current,
+    picks,
+    picking,
+    togglePicker,
+    onContext,
+    workflow.phase,
+    details?.bundle,
+  ]);
   const controls = (
     <section className="source-workflow">
-      <nav className="source-steps" aria-label="原型工作流程">
+      <nav className="workflow-phases" aria-label="版本阶段">
         {[
-          ["sources", "1 交接资料"],
-          ["understand", "2 理解产品"],
-          ["draw", "3 绘制原型"],
+          ["understand", "1 理解产品"],
+          ["data", "2 数据填充"],
+          ["iterate", "3 正式迭代"],
         ].map(([key, label]) => (
-          <button
-            key={key}
-            className={step === key ? "active" : ""}
-            onClick={() => setStep(key as WorkbenchStep)}
-          >
+          <span key={key} className={workflow.phase === key ? "active" : ""}>
             {label}
-          </button>
+          </span>
         ))}
       </nav>
+      {workflow.phase === "understand" && (
+        <nav className="source-steps" aria-label="原型工作流程">
+          {[
+            ["sources", "1 交接资料"],
+            ["understand", "2 理解产品"],
+            ["draw", "3 绘制原型"],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              className={step === key ? "active" : ""}
+              onClick={() => setStep(key as WorkbenchStep)}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      {step === "draw" && runtimeIssue && (
+      {["draw", "iterate"].includes(step) && runtimeIssue && (
         <div className="error prototype-runtime-error" role="alert">
           <strong>原型运行异常</strong>
           <p>{runtimeIssue}</p>
@@ -260,6 +323,38 @@ export function Workbench({
           <p className="muted">
             从源码梳理模块职能，结合交接资料生成理解。审核后保存为版本记忆。
           </p>
+          {references.length > 0 && (
+            <div className="source-import-mode">
+              <label>
+                绘制方式
+                <select
+                  aria-label="绘制方式"
+                  value={importMode}
+                  onChange={(e) => setImportMode(e.target.value)}
+                >
+                  <option value="full">完全重绘 · 本版本从头开始</option>
+                  <option value="compare">对比重绘 · 复用未变化页面</option>
+                </select>
+              </label>
+              {importMode === "compare" && (
+                <label>
+                  参考版本
+                  <select
+                    aria-label="参考版本"
+                    value={referenceId}
+                    onChange={(e) => setReferenceId(e.target.value)}
+                  >
+                    <option value="">选择其他版本</option>
+                    {references.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} · {r.pages} 页
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
           <label>
             本地项目目录
             <input
@@ -271,17 +366,21 @@ export function Workbench({
           </label>
           <div className="source-actions">
             <button
-              disabled={busy || running || !path.trim()}
+              disabled={
+                busy ||
+                running ||
+                !path.trim() ||
+                (importMode === "compare" && !referenceId)
+              }
               onClick={() =>
                 void perform(async () => {
-                  const next = await desktop().sourceProject.import(
+                  await desktop().versionWorkflow.import(
                     projectId,
                     path,
+                    importMode === "compare" ? referenceId : undefined,
                   );
-                  if (next) {
-                    setState(next);
-                    setStep("understand");
-                  }
+                  await refresh();
+                  setStep("understand");
                 })
               }
             >
@@ -291,18 +390,43 @@ export function Workbench({
               disabled={busy || running}
               onClick={() =>
                 void perform(async () => {
-                  const next = await desktop().sourceProject.import(projectId);
-                  if (next) {
-                    setState(next);
-                    setPath(next.snapshot?.root ?? "");
-                    setStep("understand");
-                  }
+                  await desktop().versionWorkflow.import(
+                    projectId,
+                    undefined,
+                    importMode === "compare" ? referenceId : undefined,
+                  );
+                  await refresh();
+                  setStep("understand");
                 })
               }
             >
               选择文件夹
             </button>
           </div>
+          {workflow.comparison && (
+            <details className="source-comparison" open>
+              <summary>
+                对比结果 · {workflow.comparison.changedFiles.length} 个文件变化
+              </summary>
+              {workflow.comparison.pages.map((p) => (
+                <p key={p.pageId}>
+                  <strong>
+                    {
+                      {
+                        added: "新增",
+                        changed: "重绘",
+                        removed: "删除",
+                        reused: "已复用",
+                        review: "待检查",
+                      }[p.status]
+                    }{" "}
+                    · {p.title}
+                  </strong>
+                  <small>{p.reason}</small>
+                </p>
+              ))}
+            </details>
+          )}
           {state?.snapshot && (
             <p className="notice">
               已导入 {state.snapshot.name} · {state.snapshot.pages.length} 页
@@ -363,18 +487,20 @@ export function Workbench({
           )}
         </>
       )}
-      {step === "draw" && (
+      {["draw", "iterate"].includes(step) && (
         <>
-          <h3>逐页制作</h3>
+          <h3>{step === "iterate" ? "正式迭代 · 原型修改" : "逐页制作"}</h3>
           <p className="muted">
-            复用原组件、样式与素材。体验并通过当前页后，再制作下一页。
+            {step === "iterate"
+              ? "选择页面提出本次设计要求，审核改动后统一导出版本。"
+              : "复用原组件、样式与素材。体验并通过当前页后，再制作下一页。"}
           </p>
           {!state?.approvedMemoryHash && (
             <button onClick={() => setStep("understand")}>
               先审核产品理解
             </button>
           )}
-          {selected && current && (
+          {selected && current && !details?.bundle && (
             <section className="page-review-card" aria-label="当前页面验收">
               <small>当前验收页面</small>
               <strong>
@@ -441,20 +567,22 @@ export function Workbench({
                         {version.id === selected ? "正在查看" : "查看"}
                       </button>
                     )}
-                    <button
-                      disabled={busy || running || !state.approvedMemoryHash}
-                      onClick={() =>
-                        void perform(async () => {
-                          await desktop().sourceProject.generate(
-                            projectId,
-                            p.id,
-                          );
-                          await refresh();
-                        })
-                      }
-                    >
-                      {version ? "重制" : "制作"}
-                    </button>
+                    {workflow.phase === "understand" && (
+                      <button
+                        disabled={busy || running || !state.approvedMemoryHash}
+                        onClick={() =>
+                          void perform(async () => {
+                            await desktop().sourceProject.generate(
+                              projectId,
+                              p.id,
+                            );
+                            await refresh();
+                          })
+                        }
+                      >
+                        {version ? "重制" : "制作"}
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -462,15 +590,74 @@ export function Workbench({
           </div>
         </>
       )}
+      {step === "draw" && (
+        <button
+          className="primary freeze-baseline"
+          disabled={
+            busy ||
+            running ||
+            !state?.snapshot?.pages.every(
+              (p) =>
+                versions.find((v) => v.id === state.candidates[p.id])?.approved,
+            )
+          }
+          onClick={() =>
+            void perform(async () => {
+              await desktop().versionWorkflow.freeze(projectId);
+              await refresh();
+            })
+          }
+        >
+          全部审核完成，固定现状并进入数据填充
+        </button>
+      )}
+      {step === "data" && (
+        <DataFillPanel
+          id={projectId}
+          workflow={workflow}
+          pages={state?.snapshot?.pages ?? []}
+          busy={busy}
+          select={(pageId) => {
+            const vid = workflow.baseline?.candidates[pageId];
+            if (vid) setSelected(vid);
+          }}
+          run={(fn) =>
+            void perform(async () => {
+              await fn();
+              await refresh();
+              setReload((v) => v + 1);
+            })
+          }
+        />
+      )}
+      {step === "iterate" && (
+        <IterationDelivery
+          id={projectId}
+          workflow={workflow}
+          page={currentPage}
+          picks={picks}
+          busy={busy}
+          run={(fn) =>
+            void perform(async () => {
+              await fn();
+              await refresh();
+            })
+          }
+          onExport={setSelected}
+          select={setSelected}
+          onDocuments={onDocuments}
+        />
+      )}
       {state?.task &&
         ((step === "understand" && state.task.action === "understand") ||
-          (step === "draw" && state.task.action !== "understand")) && (
+          (["draw", "iterate"].includes(step) &&
+            state.task.action !== "understand")) && (
           <div className="source-task" role="status">
             <strong>
               {running
                 ? "正在处理"
                 : state.task.state === "succeeded"
-                  ? step === "draw"
+                  ? ["draw", "iterate"].includes(step)
                     ? runtimeIssue
                       ? "原型运行异常"
                       : "原型已生成，待体验审核"
@@ -480,7 +667,8 @@ export function Workbench({
                     : "未完成"}
             </strong>
             <p>
-              {step === "draw" && state.task.state === "succeeded"
+              {["draw", "iterate"].includes(step) &&
+              state.task.state === "succeeded"
                 ? runtimeIssue
                   ? "生成完成，但页面运行失败，请先处理上方错误。"
                   : "请确认页面可正常操作后再通过审核。"
@@ -519,7 +707,7 @@ export function Workbench({
             )}
           </div>
         )}
-      {step === "draw" && selected && (
+      {["draw", "iterate"].includes(step) && selected && (
         <details className="source-version-tools">
           <summary>
             当前原型 · {current?.approved ? "已通过" : "候选待审核"}

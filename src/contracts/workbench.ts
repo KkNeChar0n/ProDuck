@@ -104,6 +104,12 @@ export interface PrototypeEdit {
   state?: PreviewState;
 }
 export interface PrototypeDetails {
+  bundle?: {
+    fingerprint: string;
+    coreFingerprint?: string;
+    pageIds: string[];
+    context: string;
+  };
   sourceProject?: { snapshotId: string; pageId: string; file: string };
   page?: {
     taskId: string;

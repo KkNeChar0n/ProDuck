@@ -338,6 +338,7 @@ export function App() {
             <TaskHistory key={release.id} projectId={release.id} />
           ) : view === "workbench" ? (
             <Workbench
+              onDocuments={() => setView("documents")}
               key={release.id}
               projectId={release.id}
               visible={!creating && !creatingRelease}

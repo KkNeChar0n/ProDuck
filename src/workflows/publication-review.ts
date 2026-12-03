@@ -16,6 +16,7 @@ export class PublicationReviews {
     private versions: PrototypeRepository,
     private documents: DocumentWorkflow,
     private platforms: Pick<PlatformService, "profile" | "test">,
+    private deliveryHtml?: (id: string, versionId: string) => string,
   ) {}
   private path(id: string, name: string) {
     return projectPath(this.projects.context(id).workspace, name);
@@ -48,7 +49,11 @@ export class PublicationReviews {
       {
         name: "prototype.html",
         label: "批准原型",
-        data: Buffer.from(this.versions.read(id, version.id)),
+        data: Buffer.from(
+          this.deliveryHtml
+            ? this.deliveryHtml(id, version.id)
+            : this.versions.read(id, version.id),
+        ),
       },
       ...images.map((image, index) => ({
         name: `state-${index + 1}.png`,

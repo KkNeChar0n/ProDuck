@@ -1812,3 +1812,68 @@ dialog::backdrop {
   margin: 0;
   align-self: center;
 }
+.workflow-phases {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.workflow-phases span {
+  flex: 1;
+  padding: 8px 4px;
+  border-bottom: 2px solid #e2e3d9;
+  text-align: center;
+}
+.workflow-phases .active {
+  border-color: #728b66;
+  color: #345b43;
+  font-weight: 600;
+}
+.data-fill-panel label,
+.source-import-mode label {
+  display: block;
+  margin: 10px 0;
+}
+.data-fill-panel input,
+.data-fill-panel select,
+.data-fill-panel textarea,
+.source-import-mode select,
+.iteration-delivery textarea,
+.iteration-delivery input {
+  width: 100%;
+  margin: 6px 0;
+}
+.data-fill-panel p,
+.iteration-delivery p,
+.source-comparison p {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.data-fill-panel textarea,
+.iteration-delivery textarea {
+  min-height: 90px;
+}
+.source-comparison small {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.freeze-baseline {
+  width: 100%;
+  margin: 12px 0;
+}
+.iteration-delivery {
+  margin: 14px 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.saved-note {
+  margin: 8px 0;
+  padding: 8px;
+  background: #f0f1e8;
+  border-radius: 6px;
+}
+.saved-note p {
+  white-space: pre-wrap;
+}

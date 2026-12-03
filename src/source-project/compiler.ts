@@ -101,7 +101,7 @@ export async function compilePage(
   const router = `import {createRouter,createMemoryHistory} from 'vue-router'; import Page from ${JSON.stringify("@/" + page.file.slice(4))}; ${snapshot.layout ? `import Layout from ${JSON.stringify("@/" + snapshot.layout.slice(4))};` : ""}
 const route={path:${JSON.stringify(page.route)},name:${JSON.stringify(page.route.slice(1))},component:Page,meta:{title:${JSON.stringify(page.title)}}};
 const router=createRouter({history:createMemoryHistory(),routes:[${snapshot.layout ? `{path:'/',component:Layout,children:[route]}` : "route"}]});
-router.beforeEach(to=>{if(to.path!==${JSON.stringify(page.route)}){window.dispatchEvent(new CustomEvent('produck-runtime-note',{detail:'该页面尚未制作：'+to.path}));return false}}); export default router;`;
+router.beforeEach(to=>{if(to.path!==${JSON.stringify(page.route)}){if(window.parent!==window)window.parent.postMessage({type:'produck-route',route:to.path},'*');else window.dispatchEvent(new CustomEvent('produck-runtime-note',{detail:'该页面尚未制作：'+to.path}));return false}}); export default router;`;
   const mocksJson = JSON.stringify(mocks).replace(/</g, "\\u003c");
   const axios = `import axios from ${JSON.stringify(require.resolve("axios/dist/browser/axios.cjs"))};
 axios.defaults.adapter=async config=>{const result=window.__produckOfflineRequest(String(config.url||''),String(config.method||'get'),config.data);return {data:result,status:200,statusText:'OK',headers:{},config,request:{responseType:config.responseType}}}; export default axios; export const {AxiosError,CancelToken,isCancel,isAxiosError}=axios;`;

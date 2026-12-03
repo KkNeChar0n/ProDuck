@@ -2,6 +2,33 @@ import { contextBridge, ipcRenderer } from "electron";
 contextBridge.exposeInMainWorld(
   "produck",
   Object.freeze({
+    versionWorkflow: {
+      compare: (id: string, pageId: string) =>
+        ipcRenderer.invoke("version-workflow:compare", id, pageId),
+      state: (id: string) => ipcRenderer.invoke("version-workflow:state", id),
+      references: (id: string) =>
+        ipcRenderer.invoke("version-workflow:references", id),
+      import: (id: string, path?: string, referenceId?: string) =>
+        ipcRenderer.invoke("version-workflow:import", id, path, referenceId),
+      freeze: (id: string) => ipcRenderer.invoke("version-workflow:freeze", id),
+      beginIteration: (id: string, skip: boolean) =>
+        ipcRenderer.invoke("version-workflow:begin", id, skip),
+      dataset: (id: string, pageId: string, json: string) =>
+        ipcRenderer.invoke("version-workflow:dataset", id, pageId, json),
+      openDataBrowser: (id: string, url: string) =>
+        ipcRenderer.invoke("version-workflow:open-browser", id, url),
+      collect: (id: string, pageId: string) =>
+        ipcRenderer.invoke("version-workflow:collect", id, pageId),
+      cancelCollection: (id: string) =>
+        ipcRenderer.invoke("version-workflow:cancel", id),
+      saveNote: (id: string, note: unknown) =>
+        ipcRenderer.invoke("version-workflow:note", id, note),
+      removeNote: (id: string, noteId: string) =>
+        ipcRenderer.invoke("version-workflow:remove-note", id, noteId),
+      suggestNotes: (id: string, draftId: string) =>
+        ipcRenderer.invoke("version-workflow:suggest-notes", id, draftId),
+      export: (id: string) => ipcRenderer.invoke("version-workflow:export", id),
+    },
     sourceProject: {
       state: (id: string) => ipcRenderer.invoke("source-project:state", id),
       import: (id: string, path?: string) =>

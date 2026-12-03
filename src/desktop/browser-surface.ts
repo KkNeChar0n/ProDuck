@@ -175,9 +175,23 @@ export class PrototypeSurface {
     const view = this.view;
     if (!view) throw new Error("请先加载原型");
     await this.selectionMode(false);
-    const text = await view.webContents.executeJavaScript(
+    let text = await view.webContents.executeJavaScript(
       "document.body.innerText.slice(0,18000)",
     );
+    const activeFrame = await view.webContents.executeJavaScript(
+      "document.querySelector('#stage iframe:not([hidden])')?.name ?? ''",
+    );
+    const frame =
+      activeFrame &&
+      view.webContents.mainFrame.framesInSubtree.find(
+        (frame) => frame.name === activeFrame,
+      );
+    if (frame)
+      text +=
+        "\n当前页面内容：\n" +
+        (await frame.executeJavaScript(
+          "document.body.innerText.slice(0,18000)",
+        ));
     // Guest frame submission can lag DOM readiness, especially just after a reload.
     // Bound the wait, including hidden-workbench captures, instead of hanging on RAF.
     await view.webContents.executeJavaScript(

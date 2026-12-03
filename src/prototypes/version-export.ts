@@ -1,0 +1,40 @@
+import type { RequirementNote } from "../contracts/version-workflow.js";
+import {
+  previewCookieBootstrap,
+  previewRuntimeBootstrap,
+} from "./preview-environment.js";
+const json = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
+const escape = (value: string) =>
+  value.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ]!,
+  );
+export function exportVersionHtml(
+  title: string,
+  pages: { id: string; title: string; route?: string; html: string }[],
+  notes: RequirementNote[],
+): string {
+  const enriched = pages.map((page) => ({
+    ...page,
+    html: `<!doctype html><html><head><script>${previewCookieBootstrap}${previewRuntimeBootstrap}</script></head><body>${page.html}<script>
+(()=>{const notes=${json(notes.filter((n) => n.pageId === page.id))},pageId=${json(page.id)},pins=new Map();
+const target=n=>n.elementId?document.querySelector('[data-produck-id="'+CSS.escape(n.elementId)+'"]'):null;
+function update(){for(const n of notes){const el=target(n);let pin=pins.get(n.id);if(!pin){pin=document.createElement('button');pin.textContent='!';pin.title=n.text;pin.setAttribute('aria-label','查看需求说明');pin.style.cssText='position:fixed;width:18px;height:18px;padding:0;line-height:16px;border:1px solid #b48225;border-radius:2px;background:#fff0bf;color:#765314;font-weight:bold;z-index:2147483647;cursor:pointer';pin.onclick=e=>{e.preventDefault();e.stopPropagation();parent.postMessage({type:'produck-note',pageId,noteId:n.id},'*')};document.body.appendChild(pin);pins.set(n.id,pin)}const r=el?.getBoundingClientRect();pin.hidden=!r||r.width===0||r.height===0;if(r){pin.style.left=Math.max(0,Math.min(innerWidth-20,r.right-9))+'px';pin.style.top=Math.max(0,Math.min(innerHeight-20,r.top-9))+'px'}}}
+window.addEventListener('message',e=>{if(e.source!==parent||e.data?.type!=='produck-locate')return;const n=notes.find(n=>n.id===e.data.noteId),el=n&&target(n);if(el&&el.getBoundingClientRect().width){el.scrollIntoView({block:'center'});const old=el.style.outline;el.style.outline='3px solid #d6a137';setTimeout(()=>el.style.outline=old,2000)}else parent.postMessage({type:'produck-note-missing',pageId,noteId:n?.id},'*')});setInterval(update,500);update()})();
+</script></body></html>`,
+  }));
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>
+*{box-sizing:border-box}body{margin:0;font:14px system-ui;background:#f6f4ec;color:#26352a}header{height:48px;display:flex;align-items:center;gap:12px;padding:8px 16px;border-bottom:1px solid #d6d8ca}select,button{font:inherit;padding:6px 10px;border:1px solid #c7ccbd;border-radius:5px;background:white;color:inherit}header strong{flex:1}#stage{position:absolute;inset:48px 0 0}iframe{width:100%;height:100%;border:0;background:white}aside{display:none;position:absolute;right:0;top:48px;bottom:0;width:16.6667vw;min-width:220px;overflow:auto;padding:12px;background:#faf9f3;border-left:1px solid #d5d8ca;z-index:5}body.notes-open aside{display:block}body.notes-open #stage{right:max(16.6667vw,220px)}.note{display:block;width:100%;text-align:left;margin:10px 0;padding:10px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}.note.active{border-color:#b48225;background:#fff5d8}.hint{color:#766742;font-size:12px}#notice{white-space:pre-wrap}
+</style></head><body><header><strong>${escape(title)}</strong><select id="pages" aria-label="页面"></select><button id="toggle-notes">需求说明 (${notes.length})</button></header><main id="stage"></main><aside aria-label="需求说明列表"><strong>需求说明</strong><p class="hint">点击条目定位元素；弹窗内标记需先打开相应状态。</p><p id="notice" role="status"></p><div id="notes"></div></aside><script>
+(()=>{const pages=${json(enriched)},notes=${json(notes)},frames=new Map(),stage=document.getElementById('stage'),select=document.getElementById('pages');
+for(const p of pages){const o=document.createElement('option');o.value=p.id;o.textContent=p.title;select.appendChild(o)}
+function show(id){for(const [key,f]of frames)f.hidden=key!==id;let f=frames.get(id);if(!f){const p=pages.find(p=>p.id===id);if(!p)return;f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts');f.title=p.title;f.name=p.id;f.srcdoc=p.html;frames.set(id,f);stage.appendChild(f)}f.hidden=false;select.value=id;return f}
+function activate(n,locate=true){document.body.classList.add('notes-open');document.querySelectorAll('.note').forEach(b=>b.classList.toggle('active',b.dataset.note===n.id));const f=show(n.pageId);document.getElementById('notice').textContent=n.stateLabel?'所需状态：'+n.stateLabel:'';if(locate&&f){const send=()=>f.contentWindow.postMessage({type:'produck-locate',noteId:n.id},'*');if(f.contentDocument?.readyState==='complete')send();else {f.addEventListener('load',send,{once:true});setTimeout(send,100)}}}
+for(const n of notes){const b=document.createElement('button');b.className='note';b.dataset.note=n.id;b.textContent=(pages.find(p=>p.id===n.pageId)?.title||'页面')+'\\n'+n.text+(n.stateLabel?'\\n状态：'+n.stateLabel:'');b.onclick=()=>activate(n);document.getElementById('notes').appendChild(b)}
+window.addEventListener('message',e=>{const d=e.data;if(!d)return;if(d.type==='produck-route'){if(!Array.from(frames.values()).some(f=>f.contentWindow===e.source))return;const page=pages.find(p=>p.route===d.route);if(page)show(page.id);else document.getElementById('notice').textContent='该页面不在本次导出范围内';return}if(frames.get(d.pageId)?.contentWindow!==e.source)return;const n=notes.find(n=>n.id===d.noteId&&n.pageId===d.pageId);if(!n)return;if(d.type==='produck-note')activate(n,false);if(d.type==='produck-note-missing')document.getElementById('notice').textContent=n.elementId?'当前未找到目标，请打开所需状态；若元素已删除，需要重新定位说明。':'此条为页面整体说明。'});
+select.onchange=()=>show(select.value);document.getElementById('toggle-notes').onclick=()=>document.body.classList.toggle('notes-open');if(pages[0])show(pages[0].id)})();
+</script></body></html>`;
+}
