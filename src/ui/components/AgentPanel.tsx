@@ -1,3 +1,4 @@
+import { TalkDialog } from "./TalkDialog";
 import { ModelWorkPanel } from "./ModelWorkPanel";
 import type { ElementSelection } from "../../contracts/workbench";
 import type { PrototypeContext, WorkbenchStep } from "./Workbench";
@@ -23,6 +24,7 @@ export function AgentPanel({
   workflowStep?: WorkbenchStep;
   onCollapse?: () => void;
 }) {
+  const [talkOpen, setTalkOpen] = useState(false);
   const [hasWork, setHasWork] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]),
     [prompt, setPrompt] = useState(""),
@@ -321,6 +323,14 @@ export function AgentPanel({
                   ? "修改当前原型 · 自动保存新版本"
                   : "单次问答 · 可查看工作记录"}
               </small>
+              <button
+                type="button"
+                className="talk-trigger"
+                disabled={!project}
+                onClick={() => setTalkOpen(true)}
+              >
+                Talk
+              </button>
               {running ? (
                 <button
                   type="button"
@@ -346,6 +356,18 @@ export function AgentPanel({
             </div>
           </form>
         </div>
+      )}
+      {talkOpen && project && (
+        <TalkDialog
+          key={project.id}
+          id={project.id}
+          name={project.name}
+          context={{
+            prototypeId: prototypeContext?.versionId,
+            stage: workflowStep,
+          }}
+          onClose={() => setTalkOpen(false)}
+        />
       )}
     </aside>
   );

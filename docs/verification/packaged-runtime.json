@@ -1,7 +1,7 @@
 {
-  "version": "0.3.2",
-  "checkedAt": "2026-12-03T07:07:25.017Z",
-  "filesVerified": 5850,
+  "version": "0.3.3",
+  "checkedAt": "2026-12-03T07:37:04.321Z",
+  "filesVerified": 5855,
   "versions": {
     "electron": "45.3.3",
     "parse5": "8.0.0",

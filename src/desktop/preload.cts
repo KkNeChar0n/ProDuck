@@ -2,6 +2,17 @@ import { contextBridge, ipcRenderer } from "electron";
 contextBridge.exposeInMainWorld(
   "produck",
   Object.freeze({
+    talk: {
+      history: (id: string) => ipcRenderer.invoke("talk:history", id),
+      send: (id: string, text: string, context: unknown) =>
+        ipcRenderer.invoke("talk:send", id, text, context),
+      cancel: (id: string) => ipcRenderer.invoke("talk:cancel", id),
+      onUpdate: (callback: (data: unknown) => void) => {
+        const listener = (_e: unknown, data: unknown) => callback(data);
+        ipcRenderer.on("talk:update", listener);
+        return () => ipcRenderer.removeListener("talk:update", listener);
+      },
+    },
     versionWorkflow: {
       compare: (id: string, pageId: string) =>
         ipcRenderer.invoke("version-workflow:compare", id, pageId),

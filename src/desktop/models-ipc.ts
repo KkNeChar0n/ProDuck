@@ -1,3 +1,4 @@
+import { registerTalkIpc } from "./talk-ipc.js";
 import { approvedSourceMemory } from "../source-project/context.js";
 import { ModelWorkLog } from "../agent/work-log.js";
 import { UnderstandingRepository } from "../discovery/repository.js";
@@ -11,6 +12,9 @@ export function registerModelIpc(
   getWindow: () => BrowserWindow | null,
   projects?: ProjectRepository,
 ) {
+  const stopTalk = projects
+    ? registerTalkIpc(service, projects, getWindow)
+    : undefined;
   const workLog = projects ? new ModelWorkLog(projects) : undefined;
   if (workLog)
     service.observeWork((scope, event) => workLog.record(scope, event));
@@ -116,6 +120,7 @@ export function registerModelIpc(
     active.get(id)?.controller.abort();
   });
   return () => {
+    stopTalk?.();
     for (const run of active.values()) run.controller.abort();
   };
 }

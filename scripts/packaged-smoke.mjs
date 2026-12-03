@@ -83,6 +83,7 @@ try {
   run(join(bundle, "Contents/MacOS/Electron"), [], { cwd: work, env });
   verifyRuntime(appRoot, manifest);
   for (const name of [
+    "version-talk.png",
     "source-workbench.png",
     "source-preview.png",
     "floating-canvas-shell.png",

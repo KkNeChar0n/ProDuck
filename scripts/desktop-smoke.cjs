@@ -95,6 +95,9 @@ async function wait(check, label = "condition") {
           : prompt.includes("PRD 草稿")
             ? "# 客户管理 PRD\n## 目标\n管理客户名单。\n## 验收\n新增后显示模拟结果。"
             : JSON.stringify(mocks);
+      if (prompt.startsWith("你是 Produck Talk"))
+        content =
+          "可以先讨论当前客户页面的布局，建议保持列表与新增入口清晰。这里仅讨论，不修改原型。";
       res.setHeader("Content-Type", "text/event-stream");
       res.end(
         "data: " +
@@ -711,6 +714,64 @@ async function wait(check, label = "condition") {
   writeFileSync(
     "docs/verification/canvas-toolbar-overlap.png",
     (await window.capturePage()).toPNG(),
+  );
+  const beforeTalk = await invoke("workbench.versions", id);
+  await wc.executeJavaScript("document.querySelector('.talk-trigger').click()");
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "!!document.querySelector('.talk-dialog[open] textarea')",
+      ),
+    "Talk dialog opened",
+  );
+  await wc.executeJavaScript(`(() => {
+    const input = document.querySelector('[aria-label="Talk 消息"]');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(input, "当前页面应该如何改进？");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "!document.querySelector('.talk-compose button').disabled",
+      ),
+    "Talk send enabled",
+  );
+  await wc.executeJavaScript(
+    "document.querySelector('.talk-compose button').click()",
+  );
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "document.querySelector('.talk-history').textContent.includes('建议保持列表')",
+      ),
+    "Talk reply visible",
+  );
+  assert.equal(
+    await wc.executeJavaScript(
+      "document.querySelector('.talk-dialog').matches(':modal')",
+    ),
+    true,
+  );
+  await new Promise((r) => setTimeout(r, 250));
+  writeFileSync(
+    "docs/verification/version-talk.png",
+    (await window.capturePage()).toPNG(),
+  );
+  await wc.executeJavaScript(
+    "document.querySelector('[aria-label=\"关闭 Talk\"]').click()",
+  );
+  await wc.executeJavaScript("document.querySelector('.talk-trigger').click()");
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "document.querySelector('.talk-history').textContent.includes('建议保持列表')",
+      ),
+    "Talk history restored",
+  );
+  assert.deepEqual(await invoke("workbench.versions", id), beforeTalk);
+  assert.equal((await invoke("talk.history", id)).messages.length, 2);
+  await wc.executeJavaScript(
+    "document.querySelector('[aria-label=\"关闭 Talk\"]').click()",
   );
   const collapsePoint = await wc.executeJavaScript(
     `(()=>{const r=document.querySelector('[aria-label="收起右侧工具栏"]').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`,
