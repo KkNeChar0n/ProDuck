@@ -149,6 +149,7 @@ export class VersionWorkflow {
         const vid = s.candidates[page.id];
         if (!vid || !this.versions.list(id).find((v) => v.id === vid)?.approved)
           throw new Error(`请先通过「${page.title}」`);
+        this.source.assertValidated(id, vid);
         candidates[page.id] = vid;
         codeHashes[page.id] = this.codeHash(id, vid);
       }
@@ -323,6 +324,7 @@ export class VersionWorkflow {
         const vid = s.candidates[page.id];
         if (!vid || !this.versions.list(id).find((v) => v.id === vid)?.approved)
           throw new Error(`请先审核「${page.title}」的当前方案`);
+        this.source.assertValidated(id, vid);
         pages.push({
           id: page.id,
           title: page.title,

@@ -1,3 +1,8 @@
+import {
+  addGatePages,
+  discoverGates,
+  type GateScenario,
+} from "./gate-scenarios.js";
 import { describePage } from "./page-description.js";
 import {
   readdirSync,
@@ -18,6 +23,8 @@ export interface SourcePage {
   description?: string;
   reviewHint?: string;
   route: string;
+  kind?: "gate";
+  gateProp?: string;
 }
 export interface SourceSnapshot {
   id: string;
@@ -29,6 +36,7 @@ export interface SourceSnapshot {
   styles: string[];
   layout?: string;
   warnings: string[];
+  gates?: GateScenario[];
 }
 const extensions = new Set([
   ".vue",
@@ -171,6 +179,12 @@ export function importSource(
         ),
       ].map((m) => (m[1].startsWith("./") ? "src/" + m[1].slice(2) : m[1]));
     }
+    addGatePages(
+      result,
+      discoverGates(result, (file) =>
+        readFileSync(projectPath(target, file), "utf8"),
+      ),
+    );
     atomicWrite(
       projectPath(target, "manifest.json"),
       JSON.stringify(result, null, 2),

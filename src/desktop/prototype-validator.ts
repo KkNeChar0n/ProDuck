@@ -1,0 +1,154 @@
+import { BrowserWindow } from "electron";
+import { randomUUID } from "node:crypto";
+import type {
+  PrototypeValidation,
+  PrototypeValidator,
+} from "../contracts/prototype-validation.js";
+import {
+  previewCookieBootstrap,
+  previewRuntimeBootstrap,
+} from "../prototypes/preview-environment.js";
+import { prototypeCsp } from "../prototypes/policy.js";
+import { sourceRuntimeVersion } from "../source-project/compiler.js";
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// Every interaction executes inside a fresh, offline, disposable page. No user session or IPC.
+export const validatePrototype: PrototypeValidator = async (html, signal) => {
+  signal.throwIfAborted();
+  const window = new BrowserWindow({
+    show: false,
+    width: 1440,
+    height: 900,
+    webPreferences: {
+      partition: "produck-check-" + randomUUID(),
+      sandbox: true,
+      nodeIntegration: false,
+      contextIsolation: true,
+      webSecurity: true,
+      backgroundThrottling: false,
+    },
+  });
+  const wc = window.webContents;
+  const report: PrototypeValidation = {
+    status: "passed",
+    runtimeVersion: sourceRuntimeVersion,
+    checkedAt: new Date().toISOString(),
+    steps: [],
+    errors: [],
+    repairs: 0,
+    coverage:
+      "已检查页面挂载、运行异常、可见基础操作及表单输入；不代表全部业务路径通过，仍需人工验收。",
+  };
+  wc.setWindowOpenHandler(() => ({ action: "deny" }));
+  wc.on("will-navigate", (e) => e.preventDefault());
+  wc.on("will-redirect", (e) => e.preventDefault());
+  wc.session.setPermissionRequestHandler((_w, _p, cb) => cb(false));
+  wc.session.on("will-download", (e) => e.preventDefault());
+  wc.session.webRequest.onBeforeRequest({ urls: ["<all_urls>"] }, (d, cb) =>
+    cb({ cancel: !d.url.startsWith("data:") && !d.url.startsWith("about:") }),
+  );
+  const errors = new Set<string>();
+  wc.on("console-message", (e) => {
+    if (
+      e.level === "error" &&
+      !/Content.Security.Policy|net::ERR_BLOCKED_BY_CLIENT/.test(e.message)
+    )
+      errors.add(e.message.slice(0, 1000));
+  });
+  wc.on("render-process-gone", (_e, d) =>
+    errors.add("页面渲染进程退出：" + d.reason),
+  );
+  const close = () => {
+    if (!window.isDestroyed()) window.destroy();
+  };
+  const timer = setTimeout(() => {
+    errors.add("自检运行超过 30 秒");
+    close();
+  }, 30000);
+  signal.addEventListener("abort", close, { once: true });
+  const evaluate = async (code: string) => {
+    signal.throwIfAborted();
+    return wc.executeJavaScript(code);
+  };
+  const state = () =>
+    evaluate(
+      `(()=>{const app=document.querySelector('#app');const marker=document.querySelector('#produck-runtime-issue')?.getAttribute('content');const visible=e=>!!(e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden');return {mounted:!!window.__produckMounted,text:app?.innerText?.slice(0,500),nodes:app?.querySelectorAll('*').length||0,error:marker,inputs:[...document.querySelectorAll('input,textarea,select')].filter(visible).length}})()`,
+    );
+  const inspect = async (label: string) => {
+    await pause(250);
+    signal.throwIfAborted();
+    const s = await state();
+    if (s.error && !String(s.error).startsWith("该页面尚未制作"))
+      errors.add(String(s.error));
+    report.steps.push({
+      label,
+      status: errors.size ? "failed" : "passed",
+      detail: errors.size ? [...errors].join("\n") : "未发现运行异常",
+    });
+    return s;
+  };
+  try {
+    const document = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"><script>${previewCookieBootstrap}${previewRuntimeBootstrap}window.alert=()=>{};window.confirm=()=>true;window.prompt=(_,value="")=>value;</script></head><body>${html}</body></html>`;
+    await wc.loadURL(
+      "data:text/html;charset=utf-8," + encodeURIComponent(document),
+    );
+    let s = await state();
+    for (let i = 0; i < 16 && !s.mounted && !s.error; i++) {
+      await pause(150);
+      s = await state();
+    }
+    if (!s.mounted || s.nodes < 2 || !s.text?.trim())
+      errors.add("页面未成功挂载或内容为空");
+    await inspect("首次加载与页面内容");
+    if (!errors.size) {
+      // Bounded discovery: click actual visible controls, never links/downloads/destructive commands.
+      const controls = await evaluate(
+        `(()=>{const visible=e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';return [...document.querySelectorAll('button,[role="button"]')].filter(e=>visible(e)&&!e.disabled&&/新建|新增|添加|编辑|详情|查询|搜索|下一步|提交|保存|验证/.test(e.innerText)&&!/删除|移除|注销|支付|下载|导出/.test(e.innerText)).slice(0,6).map((e,i)=>{e.setAttribute('data-produck-check',String(i));return {key:String(i),text:e.innerText.slice(0,70)}})})()`,
+      );
+      for (const control of controls) {
+        const clicked = await evaluate(
+          `(()=>{const e=document.querySelector('[data-produck-check="${control.key}"]');if(!e||e.disabled||!e.getClientRects().length)return false;e.click();return true})()`,
+        );
+        if (!clicked) {
+          report.steps.push({
+            label: control.text,
+            status: "skipped",
+            detail: "该操作在当前状态不可用",
+          });
+          continue;
+        }
+        await inspect("点击：" + control.text);
+        if (errors.size) break;
+        const filled = await evaluate(
+          `(()=>{let count=0;for(const e of document.querySelectorAll('input,textarea,select')){if(!e.getClientRects().length||e.disabled||e.readOnly||['file','hidden','submit','button'].includes(e.type))continue;if(e.tagName==='SELECT'){const o=[...e.options].find(o=>o.value&&!o.disabled);if(o)e.value=o.value}else if(e.type==='checkbox'||e.type==='radio')e.checked=true;else{const label=[e.type,e.name,e.placeholder,e.closest('label')?.innerText].join(' ');const value=/email|邮箱/i.test(label)?'demo@example.com':/phone|tel|手机/i.test(label)?'13800138000':/验证码|code/i.test(label)?'123456':e.type==='number'?'1':e.type==='date'?'2026-01-01':/url|网址|域名/i.test(label)?'example.com':/password|密码/i.test(label)?'Demo123456!':'演示数据';const setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value')?.set;setter?setter.call(e,value):e.value=value;}e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));count++}return count})()`,
+        );
+        if (filled) {
+          await inspect("填写 " + filled + " 个可见字段");
+          const submitted = await evaluate(
+            `(()=>{const e=[...document.querySelectorAll('button')].find(e=>e.getClientRects().length&&!e.disabled&&/^(保存|提交|下一步|确定|提交验证|确认提交)/.test(e.innerText.trim())&&!/删除|支付/.test(e.innerText));if(!e)return '';e.click();return e.innerText.slice(0,70)})()`,
+          );
+          if (submitted) await inspect("有效示例输入后：" + submitted);
+        }
+        if (errors.size) break;
+        await evaluate(
+          `(()=>{const e=[...document.querySelectorAll('button')].find(e=>e.getClientRects().length&&!e.disabled&&/^(取消|关闭)$/.test(e.innerText.trim()));e?.click()})()`,
+        );
+      }
+      if (!controls.length)
+        report.steps.push({
+          label: "基础交互",
+          status: "skipped",
+          detail: "当前页面没有可自动识别的操作按钮，请人工核对其他交互",
+        });
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    errors.add(error instanceof Error ? error.message : String(error));
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", close);
+    close();
+  }
+  report.errors = [...errors];
+  report.status = errors.size ? "failed" : "passed";
+  return report;
+};

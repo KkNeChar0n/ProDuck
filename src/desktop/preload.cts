@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld(
       export: (id: string) => ipcRenderer.invoke("version-workflow:export", id),
     },
     sourceProject: {
+      validate: (id: string, versionId: string) =>
+        ipcRenderer.invoke("source-project:validate", id, versionId),
       state: (id: string) => ipcRenderer.invoke("source-project:state", id),
       import: (id: string, path?: string) =>
         ipcRenderer.invoke("source-project:import", id, path),

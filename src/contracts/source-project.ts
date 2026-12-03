@@ -5,6 +5,8 @@ export interface SourcePage {
   description?: string;
   reviewHint?: string;
   route: string;
+  kind?: "gate";
+  gateProp?: string;
 }
 export interface SourceProjectState {
   snapshot: {
@@ -20,7 +22,7 @@ export interface SourceProjectState {
   approvedMemoryHash?: string;
   task?: {
     state: "running" | "failed" | "cancelled" | "succeeded";
-    action: "understand" | "generate" | "edit";
+    action: "understand" | "generate" | "edit" | "validate";
     pageId?: string;
     baselineId?: string;
     prompt?: string;
@@ -37,6 +39,7 @@ export interface SourceProjectBridge {
   understand(id: string): Promise<SourceProjectState>;
   approveMemory(id: string, markdown: string): Promise<SourceProjectState>;
   generate(id: string, pageId: string): Promise<SourceProjectState>;
+  validate(id: string, versionId: string): Promise<SourceProjectState>;
   cancel(id: string): Promise<void>;
   retry(id: string): Promise<SourceProjectState>;
 }

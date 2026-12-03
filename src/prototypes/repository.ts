@@ -166,6 +166,8 @@ export class PrototypeRepository {
     return records;
   }
   approve(projectId: string, id: string): PrototypeVersion {
+    if (this.details(projectId, id)?.selfValidation?.status === "failed")
+      throw new Error("此页面自检失败，请先修复并重新验证");
     if (this.checks(projectId, id).some((c) => c.result === "failed"))
       throw new Error("此版本存在失败检查项，请修复或重新检查后再通过");
     const contentHash = hash(this.read(projectId, id));

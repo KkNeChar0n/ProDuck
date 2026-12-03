@@ -1877,3 +1877,29 @@ dialog::backdrop {
 .saved-note p {
   white-space: pre-wrap;
 }
+
+.prototype-self-check {
+  margin: 10px 0;
+  padding: 12px;
+  border: 1px solid var(--line, #d9ddce);
+  border-radius: 10px;
+  background: #faf9f2;
+}
+.prototype-self-check strong {
+  display: block;
+  margin-bottom: 8px;
+}
+.prototype-self-check details {
+  margin: 8px 0;
+}
+.prototype-self-check p {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.prototype-self-check small {
+  display: block;
+  color: #737b6d;
+}
+.prototype-self-check button {
+  margin-top: 8px;
+}

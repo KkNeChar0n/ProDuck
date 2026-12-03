@@ -264,10 +264,9 @@ async function wait(check, label = "condition") {
   const legacyDetails = legacyRepo.details(id, version);
   legacyRepo.details = () => legacyDetails;
   legacyRepo.read = (scope, versionId) =>
-    savedRead(scope, versionId).replace(
-      'id="produck-offline-banner"',
-      'id="legacy-banner"',
-    );
+    savedRead(scope, versionId)
+      .replace('id="produck-offline-banner"', 'id="legacy-banner"')
+      .replace(/data-produck-runtime="[^"]+"/, 'data-produck-runtime="legacy"');
   const beforeUpgradeRequests = requestCount;
   const legacyPreview = await new SourceProjectService(
     projects,
@@ -798,6 +797,11 @@ async function wait(check, label = "condition") {
     "docs/verification/handoff-step.png",
     (await window.capturePage()).toPNG(),
   );
+  const beforeRecheck = await invoke("sourceProject.state", id);
+  for (const candidate of Object.values(beforeRecheck.candidates)) {
+    const checked = await invoke("sourceProject.validate", id, candidate);
+    assert.equal(checked.task.state, "succeeded", checked.task.message);
+  }
   const finalSource = await invoke("sourceProject.state", id);
   for (const candidate of Object.values(finalSource.candidates)) {
     await invoke("workbench.approve", id, candidate);

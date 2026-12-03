@@ -145,3 +145,9 @@ npm run package:mac
 导入源码时可选择完全重绘，或选择同项目其他版本对比重绘。已审核且依赖未变化的现状页面独立复用，其余页面重新制作；不会继承参考版本后续的设计改动。
 
 [完整操作说明与验证边界](docs/guides/versioned-workflow.md)。数据采集使用独立 Chrome，需要安装 Chrome 并手动登录；无须安装浏览器插件。
+
+### 原型自检（0.3.1）
+
+源码原型生成或修改后先实际运行并检查基础交互；发现错误最多自动修复两轮，失败候选不能通过。右侧可以查看步骤和错误，旧页面可「重新自检并修复」。静态 Vite glob 与已加载子页面跳转已兼容。
+
+共享前置拦截拆为独立场景，普通页面移除对应拦截分支并保留业务校验。见 [自检与独立拦截操作说明](docs/guides/prototype-self-validation.md) 和 [验证记录](docs/verification/prototype-self-validation.md)。

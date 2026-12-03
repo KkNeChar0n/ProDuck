@@ -1,3 +1,8 @@
+import type {
+  PrototypeValidation,
+  PrototypeValidator,
+} from "../contracts/prototype-validation.js";
+import { discoverGates, addGatePages } from "./gate-scenarios.js";
 import { readWorkflow, requirePhase } from "./workflow-state.js";
 import { describePage } from "./page-description.js";
 import { UnderstandingRepository } from "../discovery/repository.js";
@@ -19,7 +24,11 @@ import {
   snapshotDirectory,
   type SourceSnapshot,
 } from "./snapshot.js";
-import { compilePage, type SourceMocks } from "./compiler.js";
+import {
+  compilePage,
+  sourceRuntimeVersion,
+  type SourceMocks,
+} from "./compiler.js";
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 interface State extends SourceProjectState {
@@ -35,6 +44,7 @@ export interface Revision {
     { file: string; tag: string; line?: number; snippet?: string }
   >;
   files: string[];
+  selfValidation?: PrototypeValidation;
 }
 export class SourceProjectService {
   private running = new Map<string, AbortController>();
@@ -43,6 +53,7 @@ export class SourceProjectService {
     private projects: ProjectRepository,
     private versions: PrototypeRepository,
     private models: ModelService,
+    private validator?: PrototypeValidator,
   ) {}
   private path(id: string, name = "state.json") {
     return projectPath(
@@ -55,6 +66,23 @@ export class SourceProjectService {
     const state: State = existsSync(path)
       ? JSON.parse(readFileSync(path, "utf8"))
       : { snapshot: null, memory: "", candidates: {} };
+    if (
+      state.snapshot &&
+      !state.snapshot.gates &&
+      readWorkflow(this.projects.context(id).workspace).phase === "understand"
+    ) {
+      const root = snapshotDirectory(
+        this.projects.context(id).workspace,
+        state.snapshot,
+      );
+      addGatePages(
+        state.snapshot,
+        discoverGates(state.snapshot, (file) =>
+          readFileSync(projectPath(root, file), "utf8"),
+        ),
+      );
+      this.save(id, state);
+    }
     // Backfill existing imported snapshots once, from their saved source copy.
     if (state.snapshot?.pages.some((page) => !page.description)) {
       const root = snapshotDirectory(
@@ -351,9 +379,7 @@ export class SourceProjectService {
         const mocks = this.validateMocks(this.json(text));
         state.task!.message = "正在编译原组件与样式";
         this.save(id, state);
-        const output = await compilePage(root, snapshot, page, mocks);
-        signal.throwIfAborted();
-        this.create(
+        const checked = await this.checked(
           id,
           state,
           {
@@ -361,13 +387,193 @@ export class SourceProjectService {
             pageId,
             mocks,
             overrides: {},
-            elements: output.elements,
-            files: output.files,
+            elements: initial.elements,
+            files: initial.files,
           },
-          output.html,
+          signal,
+        );
+        signal.throwIfAborted();
+        this.create(
+          id,
+          state,
+          checked.revision,
+          checked.html,
           undefined,
           "从本地源码复刻 " + page.title,
         );
+        this.requirePassed(checked.revision);
+      },
+    );
+  }
+  private requirePassed(revision: Revision) {
+    if (revision.selfValidation?.status === "failed")
+      throw new Error(
+        "自检未通过，已保留失败候选：" +
+          revision.selfValidation.errors.join("；"),
+      );
+  }
+  assertValidated(id: string, versionId: string) {
+    if (!this.validator || !this.versions.details(id, versionId)?.sourceProject)
+      return;
+    const validation = this.versions.details(id, versionId)?.selfValidation;
+    if (
+      validation?.status !== "passed" ||
+      validation.runtimeVersion !== sourceRuntimeVersion ||
+      this.versions.checks(id, versionId).some((c) => c.result === "failed")
+    )
+      throw new Error("请先运行自检修复，检查通过后再审核此页面");
+  }
+  private patches(id: string, revision: Revision, parsed: any): Revision {
+    if (!Array.isArray(parsed.patches) || parsed.patches.length > 40)
+      throw new Error("无效自检修复补丁");
+    const root = snapshotDirectory(
+        this.projects.context(id).workspace,
+        revision.snapshot,
+      ),
+      overrides = { ...revision.overrides };
+    for (const patch of parsed.patches) {
+      if (
+        !revision.files.includes(patch.path) ||
+        typeof patch.before !== "string" ||
+        !patch.before ||
+        typeof patch.after !== "string"
+      )
+        throw new Error("自检修复补丁越界或格式不正确");
+      const old =
+        overrides[patch.path] ??
+        readFileSync(projectPath(root, patch.path), "utf8");
+      if (old.split(patch.before).length !== 2)
+        throw new Error("自检补丁无法唯一匹配：" + patch.path);
+      overrides[patch.path] = old.replace(patch.before, () => patch.after);
+    }
+    return {
+      ...revision,
+      overrides,
+      mocks: parsed.mocks ? this.validateMocks(parsed.mocks) : revision.mocks,
+    };
+  }
+  private async checked(
+    id: string,
+    state: State,
+    input: Revision,
+    signal: AbortSignal,
+  ) {
+    let revision = { ...input };
+    const history: { attempt: number; errors: string[] }[] = [];
+    let lastHtml = "";
+    let lastCompiled = revision;
+    for (let attempt = 0; attempt <= 2; attempt++) {
+      signal.throwIfAborted();
+      state.task!.message = attempt
+        ? `自动修复后重新自检 ${attempt}/2`
+        : "正在自检：加载页面、填写字段与基础操作";
+      this.save(id, state);
+      try {
+        const page = revision.snapshot.pages.find(
+          (p) => p.id === revision.pageId,
+        )!;
+        const output = await compilePage(
+          snapshotDirectory(
+            this.projects.context(id).workspace,
+            revision.snapshot,
+          ),
+          revision.snapshot,
+          page,
+          revision.mocks,
+          revision.overrides,
+        );
+        lastHtml = output.html;
+        revision = {
+          ...revision,
+          elements: output.elements,
+          files: output.files,
+          selfValidation: undefined,
+        };
+        lastCompiled = revision;
+        if (!this.validator) return { revision, html: lastHtml };
+        const report = await this.validator(lastHtml, signal);
+        report.repairs = attempt;
+        report.history = history;
+        revision.selfValidation = report;
+        if (report.status === "passed") return { revision, html: lastHtml };
+      } catch (error) {
+        signal.throwIfAborted();
+        revision.selfValidation = {
+          status: "failed",
+          runtimeVersion: sourceRuntimeVersion,
+          checkedAt: new Date().toISOString(),
+          repairs: attempt,
+          steps: [],
+          errors: [error instanceof Error ? error.message : String(error)],
+          history,
+          coverage: "编译或自检未完成",
+        };
+      }
+      history.push({ attempt, errors: [...revision.selfValidation!.errors] });
+      if (attempt === 2) break;
+      state.task!.message = `自检发现问题，正在自动修复 ${attempt + 1}/2：${revision.selfValidation!.errors[0]}`;
+      this.save(id, state);
+      try {
+        const text = await this.ask(
+          id,
+          state,
+          `PRODUCK_SELF_REPAIR\n修复离线原型的运行或交互错误。仅返回 JSON {"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}],"mocks":可选完整模拟数据}。只允许已提供源码。不得删除业务页面主体或关闭错误检测来通过检查；保留必填、格式和业务校验；全局认证等前置拦截在独立场景测试，不阻止普通页面。修复真实根因与模拟响应形状。不访问真实后端。\n错误：${JSON.stringify(revision.selfValidation)}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 12000)}\n${this.context(id, revision.snapshot, [revision.snapshot.pages.find((p) => p.id === revision.pageId)!.file, ...revision.files], revision.overrides)}`,
+          signal,
+        );
+        revision = this.patches(id, revision, this.json(text));
+      } catch (error) {
+        signal.throwIfAborted();
+        revision.selfValidation!.errors.push(
+          "自动修复失败：" +
+            (error instanceof Error ? error.message : String(error)),
+        );
+        break;
+      }
+    }
+    if (!lastHtml)
+      throw new Error(revision.selfValidation?.errors.join("；") ?? "编译失败");
+    return {
+      revision: { ...lastCompiled, selfValidation: revision.selfValidation },
+      html: lastHtml,
+    };
+  }
+  validate(id: string, versionId: string) {
+    requirePhase(this.projects.context(id).workspace, [
+      "understand",
+      "iterate",
+    ]);
+    const w = readWorkflow(this.projects.context(id).workspace);
+    if (Object.values(w.baseline?.candidates ?? {}).includes(versionId))
+      throw new Error("现状基线保持只读，请在迭代副本中自检修复");
+    return this.run(
+      id,
+      {
+        state: "running",
+        action: "validate",
+        baselineId: versionId,
+        message: "正在重新编译并自检",
+        characters: 0,
+        startedAt: new Date().toISOString(),
+      },
+      async (state, signal) => {
+        const original = this.revision(id, versionId);
+        if (original.snapshot.id !== state.snapshot?.id)
+          throw new Error("请切换到此源码快照对应的版本");
+        const checked = await this.checked(
+          id,
+          state,
+          { ...original, snapshot: state.snapshot },
+          signal,
+        );
+        this.create(
+          id,
+          state,
+          checked.revision,
+          checked.html,
+          versionId,
+          "自检与自动修复",
+        );
+        this.requirePassed(checked.revision);
       },
     );
   }
@@ -384,6 +590,7 @@ export class SourceProjectService {
     const page = revision.snapshot.pages.find((p) => p.id === revision.pageId)!;
     const version = this.versions.create(id, html, [], baselineId ?? null, {
       request: prompt,
+      selfValidation: revision.selfValidation,
       batch,
       state: previewState,
       sourceProject: {
@@ -429,15 +636,24 @@ export class SourceProjectService {
       revision.mocks,
       revision.overrides,
     );
+    const selfValidation = this.validator
+      ? await this.validator(output.html, new AbortController().signal)
+      : revision.selfValidation;
     const version = this.create(
       id,
       state,
-      { ...revision, elements: output.elements, files: output.files },
+      {
+        ...revision,
+        selfValidation,
+        elements: output.elements,
+        files: output.files,
+      },
       output.html,
       baselineId,
       "独立复制已确认页面",
     );
-    if (approved) this.versions.approve(id, version.id);
+    if (approved && selfValidation?.status !== "failed")
+      this.versions.approve(id, version.id);
     this.save(id, state);
     return version;
   }
@@ -448,7 +664,11 @@ export class SourceProjectService {
     const overlay = readWorkflow(this.projects.context(id).workspace).datasets[
       revision.pageId
     ];
-    if (!overlay && html.includes('id="produck-offline-banner"')) return html;
+    if (
+      !overlay &&
+      html.includes(`data-produck-runtime="${sourceRuntimeVersion}"`)
+    )
+      return html;
     const page = revision.snapshot.pages.find((p) => p.id === revision.pageId)!;
     const root = snapshotDirectory(
       this.projects.context(id).workspace,
@@ -576,33 +796,28 @@ export class SourceProjectService {
                 responses: parsed.responses,
               })
             : revision.mocks;
-        const output = await compilePage(
-          root,
-          revision.snapshot,
-          page,
-          mocks,
-          overrides,
+        const checked = await this.checked(
+          id,
+          state,
+          { ...revision, mocks, overrides },
+          signal,
         );
         signal.throwIfAborted();
         created = this.create(
           id,
           state,
-          {
-            ...revision,
-            mocks,
-            overrides,
-            elements: output.elements,
-            files: output.files,
-          },
-          output.html,
+          checked.revision,
+          checked.html,
           baselineId,
           prompt,
           batch,
           previewState,
         );
+        this.requirePassed(checked.revision);
       },
     );
-    if (!created) throw new Error(state.task?.message ?? "修改失败");
+    if (!created || state.task?.state !== "succeeded")
+      throw new Error(state.task?.message ?? "修改失败");
     return created;
   }
   restore(id: string, versionId: string) {
@@ -677,6 +892,7 @@ export class SourceProjectService {
     if (!task || task.state === "running") throw new Error("没有可重试的任务");
     if (task.action === "understand") return this.understand(id);
     if (task.action === "generate") return this.generate(id, task.pageId!);
+    if (task.action === "validate") return this.validate(id, task.baselineId!);
     await this.edit(id, task.baselineId!, task.prompt!, task.batch);
     return this.state(id);
   }

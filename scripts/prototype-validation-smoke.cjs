@@ -1,0 +1,163 @@
+const { app, BrowserWindow } = require("electron");
+const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join, resolve } = require("node:path");
+const { pathToFileURL } = require("node:url");
+const assert = require("node:assert/strict");
+const root = mkdtempSync(join(tmpdir(), "produck-self-check-"));
+app.setPath("userData", join(root, "profile"));
+app.on("window-all-closed", () => {});
+(async () => {
+  await app.whenReady();
+  const base = process.env.PRODUCK_TEST_APP_ROOT || resolve(".");
+  const load = (p) => import(pathToFileURL(join(base, "dist", p)).href);
+  const { validatePrototype } = await load("desktop/prototype-validator.js");
+  const { compilePage } = await load("source-project/compiler.js");
+  const { importSource, snapshotDirectory } = await load(
+    "source-project/snapshot.js",
+  );
+  const { previewCookieBootstrap, previewRuntimeBootstrap } = await load(
+    "prototypes/preview-environment.js",
+  );
+  const input = join(root, "input");
+  const files = {
+    "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+    "src/main.js": "",
+    "src/data/a.json": '{"name":"Glob 数据"}',
+    "src/layouts/MainLayout.vue": `<template><RealNameModal v-model:visible="appStore.realNameVisible"/><router-view/></template><script setup>import RealNameModal from '@/components/RealNameModal.vue';import {useAppStore} from '@/stores/app';import {onMounted} from 'vue';const appStore=useAppStore();onMounted(()=>appStore.openRealName())</script>`,
+    "src/stores/app.js": `import {defineStore} from 'pinia';import {ref} from 'vue';export const useAppStore=defineStore('app',()=>{const realNameVisible=ref(false);function openRealName(){realNameVisible.value=true}return {realNameVisible,openRealName}})`,
+    "src/components/RealNameModal.vue": `<template><dialog :open="visible"><h3>实名认证</h3><form @submit.prevent="done"><input id="gate-name" required v-model="name"><button>提交验证</button></form></dialog></template><script setup>import {ref} from 'vue';defineProps({visible:Boolean});const emit=defineEmits(['update:visible']);const name=ref('');function done(){if(!name.value)return;emit('update:visible',false)}</script>`,
+    "src/views/Next.vue": `<template><h1>下一页已加载</h1></template>`,
+    "src/views/Items.vue": `<template><h1>项目</h1><p>{{data}}</p><button id="add" @click="add">新增</button><dialog :open="open"><form @submit.prevent="save"><input id="name" required v-model="name"><button>保存</button></form></dialog><p id="saved">{{saved}}</p><button id="next" @click="next">下一步</button></template><script setup>import {ref} from 'vue';import {useAppStore} from '@/stores/app';import router from '@/router';function next(){router.addRoute({path:'/next',component:import.meta.glob('./Next.vue')['./Next.vue']});router.push('/next')}const data=Object.values(import.meta.glob('../data/*.json',{eager:true,import:'default'}))[0].name;const lazy=import.meta.glob('../data/*.json');lazy['../data/a.json']().then(m=>{if(!m.default.name)throw Error('lazy glob broken')});const appStore=useAppStore(),open=ref(false),name=ref(''),saved=ref('');function add(){if(true){appStore.openRealName();return}open.value=true}function save(){if(!name.value)return;saved.value=name.value;open.value=false}</script>`,
+  };
+  for (const [file, code] of Object.entries(files)) {
+    mkdirSync(join(input, file, ".."), { recursive: true });
+    writeFileSync(join(input, file), code);
+  }
+  const snapshot = importSource(input, root),
+    dir = snapshotDirectory(root, snapshot),
+    normal = snapshot.pages.find((p) => !p.kind),
+    gate = snapshot.pages.find((p) => p.kind === "gate");
+  const output = await compilePage(dir, snapshot, normal, { responses: [] });
+  const report = await validatePrototype(
+    output.html,
+    new AbortController().signal,
+  );
+  assert.equal(report.status, "passed", JSON.stringify(report));
+  assert(report.steps.some((s) => s.label.includes("新增")));
+  assert(report.steps.some((s) => s.label.includes("填写")));
+  const broken = output.html.replace(
+    "</body>",
+    `<script>setTimeout(()=>{throw new Error('fixture runtime bug')},30)</script></body>`,
+  );
+  assert.equal(
+    (await validatePrototype(broken, new AbortController().signal)).status,
+    "failed",
+  );
+  const failed = await validatePrototype(
+    output.html.replace(
+      "</body>",
+      `<script>document.addEventListener('click',()=>{throw new Error('fixture click bug')})</script></body>`,
+    ),
+    new AbortController().signal,
+  );
+  assert.equal(failed.status, "failed");
+  assert(failed.errors.some((e) => e.includes("fixture click bug")));
+  const cancellation = new AbortController();
+  const cancelled = validatePrototype(output.html, cancellation.signal);
+  setTimeout(() => cancellation.abort(new Error("fixture cancel")), 50);
+  await assert.rejects(cancelled, /fixture cancel/);
+  const gateOutput = await compilePage(dir, snapshot, gate, { responses: [] });
+  assert.equal(
+    (await validatePrototype(gateOutput.html, new AbortController().signal))
+      .status,
+    "passed",
+  );
+  const win = new BrowserWindow({
+    show: false,
+    webPreferences: {
+      sandbox: true,
+      nodeIntegration: false,
+      contextIsolation: true,
+    },
+  });
+  const open = async (html) => {
+    await win.loadURL(
+      "data:text/html;charset=utf-8," +
+        encodeURIComponent(
+          `<html><head><script>${previewCookieBootstrap}${previewRuntimeBootstrap}</script></head><body>${html}</body></html>`,
+        ),
+    );
+    await new Promise((r) => setTimeout(r, 300));
+  };
+  await open(output.html);
+  assert.equal(
+    await win.webContents.executeJavaScript(
+      "document.body.innerText.includes('实名认证')",
+    ),
+    false,
+  );
+  await win.webContents.executeJavaScript(
+    "document.querySelector('#add').click()",
+  );
+  assert.equal(
+    await win.webContents.executeJavaScript(
+      "document.querySelector('dialog').open",
+    ),
+    true,
+  );
+  assert.equal(
+    await win.webContents.executeJavaScript(
+      "document.querySelector('#name').checkValidity()",
+    ),
+    false,
+  );
+  await win.webContents.executeJavaScript(
+    "document.querySelector('#next').click()",
+  );
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(
+    await win.webContents.executeJavaScript(
+      "document.body.innerText.includes('下一页已加载')",
+    ),
+    true,
+  );
+  await open(gateOutput.html);
+  assert.equal(
+    await win.webContents.executeJavaScript(
+      "document.querySelector('dialog').open",
+    ),
+    true,
+  );
+  assert.equal(
+    await win.webContents.executeJavaScript(
+      "document.querySelector('#gate-name').checkValidity()",
+    ),
+    false,
+  );
+  win.destroy();
+  // Exercise optional real source read-only with empty demos; this probes compilation, not semantic acceptance.
+  if (process.env.PRODUCK_CHECK_SOURCE) {
+    mkdirSync(join(root, "real"));
+    const real = importSource(
+      process.env.PRODUCK_CHECK_SOURCE,
+      join(root, "real"),
+    );
+    const realDir = snapshotDirectory(join(root, "real"), real);
+    const p = real.pages.find((p) => !p.kind);
+    if (p) {
+      await compilePage(realDir, real, p, { responses: [] });
+      console.log(
+        "PASS real source compiler + gate detection",
+        real.gates.map((g) => g.title),
+      );
+    }
+  }
+  console.log(
+    "PASS self validation: eager/lazy glob, clean load, field/click checks, runtime/click errors, isolated gate and retained required validation",
+  );
+  app.exit(0);
+})().catch((e) => {
+  console.error(e);
+  app.exit(1);
+});

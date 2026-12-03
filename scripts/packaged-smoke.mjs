@@ -53,7 +53,11 @@ try {
   const count = verifyRuntime(appRoot, manifest);
   // Instrument only this temporary copy. Production runtime bytes remain unchanged.
   mkdirSync(join(appRoot, "scripts"));
-  for (const file of ["desktop-smoke.cjs", "feishu-fixture.cjs"])
+  for (const file of [
+    "desktop-smoke.cjs",
+    "feishu-fixture.cjs",
+    "prototype-validation-smoke.cjs",
+  ])
     cpSync(resolve("scripts", file), join(appRoot, "scripts", file));
   mkdirSync(join(work, "tests/fixtures"), { recursive: true });
   cpSync(
@@ -73,6 +77,10 @@ try {
     cwd: work,
     env,
   });
+  pkg.main = "scripts/prototype-validation-smoke.cjs";
+  writeFileSync(packagePath, JSON.stringify(pkg));
+  run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
+  run(join(bundle, "Contents/MacOS/Electron"), [], { cwd: work, env });
   verifyRuntime(appRoot, manifest);
   for (const name of [
     "source-workbench.png",

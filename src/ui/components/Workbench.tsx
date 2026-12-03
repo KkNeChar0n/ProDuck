@@ -500,6 +500,59 @@ export function Workbench({
               先审核产品理解
             </button>
           )}
+          {selected && details?.sourceProject && (
+            <section className="prototype-self-check" aria-label="原型自检">
+              <strong>
+                {runtimeIssue
+                  ? "运行出现新异常，请重新自检修复"
+                  : details.selfValidation?.status === "passed"
+                    ? "自检通过，可开始人工验收"
+                    : details.selfValidation?.status === "failed"
+                      ? "自检失败，暂不可验收"
+                      : "此页面尚未完成自动自检"}
+              </strong>
+              {details.selfValidation && (
+                <details open={details.selfValidation.status === "failed"}>
+                  <summary>
+                    查看检查步骤 · 自动修复 {details.selfValidation.repairs} 轮
+                  </summary>
+                  {details.selfValidation.steps.map((check, index) => (
+                    <p key={index}>
+                      {check.status === "passed"
+                        ? "✓"
+                        : check.status === "failed"
+                          ? "✕"
+                          : "—"}{" "}
+                      {check.label}：{check.detail}
+                    </p>
+                  ))}
+                  {details.selfValidation.errors.map((message, index) => (
+                    <p className="error" key={index}>
+                      {message}
+                    </p>
+                  ))}
+                  <small>{details.selfValidation.coverage}</small>
+                </details>
+              )}
+              <button
+                disabled={
+                  busy ||
+                  running ||
+                  Object.values(workflow.baseline?.candidates ?? {}).includes(
+                    selected,
+                  )
+                }
+                onClick={() =>
+                  void perform(async () => {
+                    await desktop().sourceProject.validate(projectId, selected);
+                    await refresh();
+                  })
+                }
+              >
+                重新自检并修复
+              </button>
+            </section>
+          )}
           {selected && current && !details?.bundle && (
             <section className="page-review-card" aria-label="当前页面验收">
               <small>当前验收页面</small>
@@ -520,6 +573,8 @@ export function Workbench({
                   busy ||
                   running ||
                   current.approved ||
+                  (details?.sourceProject &&
+                    details.selfValidation?.status !== "passed") ||
                   !!runtimeIssue
                 }
                 onClick={() =>

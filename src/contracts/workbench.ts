@@ -104,6 +104,7 @@ export interface PrototypeEdit {
   state?: PreviewState;
 }
 export interface PrototypeDetails {
+  selfValidation?: import("./prototype-validation.js").PrototypeValidation;
   bundle?: {
     fingerprint: string;
     coreFingerprint?: string;
@@ -142,6 +143,7 @@ export interface RestoreResult {
 }
 
 export const prototypeCheckNames = {
+  runtime: "运行异常复查",
   filter: "筛选与重置",
   dialog: "打开与关闭弹窗",
   validation: "必填与格式校验",

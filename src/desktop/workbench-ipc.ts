@@ -1,3 +1,4 @@
+import { validatePrototype } from "./prototype-validator.js";
 import { dataModel } from "../source-project/data-fill.js";
 import { VersionWorkflow } from "../source-project/version-workflow.js";
 import { DataFillController } from "./data-fill-controller.js";
@@ -48,7 +49,12 @@ export function registerWorkbenchIpc(
   const preview = new PrototypeSurface(getWindow),
     versions = new PrototypeRepository(db, projects),
     generator = new PrototypeGenerator(db, projects, models, versions);
-  const sourceProject = new SourceProjectService(projects, versions, models);
+  const sourceProject = new SourceProjectService(
+    projects,
+    versions,
+    models,
+    validatePrototype,
+  );
   const versionWorkflow = new VersionWorkflow(
     projects,
     versions,
@@ -155,6 +161,13 @@ export function registerWorkbenchIpc(
     trusted(e, id);
     return sourceProject.generate(id, pageId);
   });
+  ipcMain.handle(
+    "source-project:validate",
+    (e, id: string, versionId: string) => {
+      trusted(e, id);
+      return sourceProject.validate(id, versionId);
+    },
+  );
   ipcMain.handle("source-project:cancel", (e, id: string) => {
     trusted(e, id);
     sourceProject.cancel(id);
@@ -385,6 +398,7 @@ export function registerWorkbenchIpc(
       shell.showItemInFolder(reviews.directory(id, reviewId));
     });
   }
+  let previewLoadSequence = 0;
   let previewVersion: string | null = null;
   let previewProject: string | null = null;
   function trusted(e: IpcMainInvokeEvent, id?: string) {
@@ -467,9 +481,24 @@ export function registerWorkbenchIpc(
     "prototypes:runtime-issue",
     (e, id: string, versionId: string) => {
       trusted(e, id);
-      return previewProject === id && previewVersion === versionId
-        ? preview.runtimeIssue()
-        : null;
+      if (previewProject !== id || previewVersion !== versionId) return null;
+      return preview.runtimeIssue().then((issue) => {
+        if (
+          issue &&
+          versions.details(id, versionId)?.sourceProject &&
+          !versions
+            .checks(id, versionId)
+            .some((c) => c.key === "runtime" && c.result === "failed")
+        )
+          versions.recordCheck(
+            id,
+            versionId,
+            "runtime",
+            "failed",
+            String(issue).slice(0, 2000),
+          );
+        return issue;
+      });
     },
   );
   ipcMain.handle("prototypes:selection", (e, id: string) => {
@@ -542,12 +571,21 @@ export function registerWorkbenchIpc(
     "prototypes:load",
     async (e, id: string, versionId: string) => {
       trusted(e, id);
+      const sequence = ++previewLoadSequence;
+      const html = await sourceProject.previewHtml(id, versionId);
+      if (sequence !== previewLoadSequence) return null;
       previewProject = id;
       previewVersion = versionId;
-      await preview.load(
-        await sourceProject.previewHtml(id, versionId),
-        versions.details(id, versionId)?.page?.viewport,
-      );
+      try {
+        await preview.load(
+          html,
+          versions.details(id, versionId)?.page?.viewport,
+        );
+      } catch (error) {
+        if (sequence !== previewLoadSequence) return null;
+        throw error;
+      }
+      if (sequence !== previewLoadSequence) return null;
       const saved = versions.details(id, versionId)?.state;
       return saved ? preview.restoreState(saved) : null;
     },
@@ -585,6 +623,7 @@ export function registerWorkbenchIpc(
   );
   ipcMain.handle("prototypes:approve", (e, id: string, versionId: string) => {
     trusted(e, id);
+    sourceProject.assertValidated(id, versionId);
     return versions.approve(id, versionId);
   });
   ipcMain.handle("prototypes:restore", (e, id: string, versionId: string) => {
