@@ -25,10 +25,10 @@ app.on("window-all-closed", () => {});
     "src/main.js": "",
     "src/data/a.json": '{"name":"Glob 数据"}',
     "src/layouts/MainLayout.vue": `<template><RealNameModal v-model:visible="appStore.realNameVisible"/><router-view/></template><script setup>import RealNameModal from '@/components/RealNameModal.vue';import {useAppStore} from '@/stores/app';import {onMounted} from 'vue';const appStore=useAppStore();onMounted(()=>appStore.openRealName())</script>`,
-    "src/stores/app.js": `import {defineStore} from 'pinia';import {ref} from 'vue';export const useAppStore=defineStore('app',()=>{const realNameVisible=ref(false);function openRealName(){realNameVisible.value=true}return {realNameVisible,openRealName}})`,
-    "src/components/RealNameModal.vue": `<template><dialog :open="visible"><h3>实名认证</h3><form @submit.prevent="done"><input id="gate-name" required v-model="name"><button>提交验证</button></form></dialog></template><script setup>import {ref} from 'vue';defineProps({visible:Boolean});const emit=defineEmits(['update:visible']);const name=ref('');function done(){if(!name.value)return;emit('update:visible',false)}</script>`,
+    "src/stores/app.js": `import {defineStore} from 'pinia';import {ref} from 'vue';export const useAppStore=defineStore('app',()=>{const realNameVisible=ref(false),verified=ref(false);function openRealName(){realNameVisible.value=true}return {realNameVisible,verified,openRealName}})`,
+    "src/components/RealNameModal.vue": `<template><dialog id="gate" :open="visible"><h3>实名认证</h3><form @submit.prevent="done"><input id="gate-name" required v-model="name"><button>提交验证</button></form></dialog></template><script setup>import {ref} from 'vue';import {useAppStore} from '@/stores/app';const appStore=useAppStore();defineProps({visible:Boolean});const emit=defineEmits(['update:visible']);const name=ref('');function done(){if(!name.value)return;appStore.verified=true;emit('update:visible',false)}</script>`,
     "src/views/Next.vue": `<template><h1>下一页已加载</h1></template>`,
-    "src/views/Items.vue": `<template><h1>项目</h1><p>{{data}}</p><button id="add" @click="add">新增</button><dialog :open="open"><form @submit.prevent="save"><input id="name" required v-model="name"><button>保存</button></form></dialog><p id="saved">{{saved}}</p><button id="next" @click="next">下一步</button></template><script setup>import {ref} from 'vue';import {useAppStore} from '@/stores/app';import router from '@/router';function next(){router.addRoute({path:'/next',component:import.meta.glob('./Next.vue')['./Next.vue']});router.push('/next')}const data=Object.values(import.meta.glob('../data/*.json',{eager:true,import:'default'}))[0].name;const lazy=import.meta.glob('../data/*.json');lazy['../data/a.json']().then(m=>{if(!m.default.name)throw Error('lazy glob broken')});const appStore=useAppStore(),open=ref(false),name=ref(''),saved=ref('');function add(){if(true){appStore.openRealName();return}open.value=true}function save(){if(!name.value)return;saved.value=name.value;open.value=false}</script>`,
+    "src/views/Items.vue": `<template><h1>项目</h1><p>{{data}}</p><button id="add" @click="add">新增</button><dialog id="form" :open="open"><form @submit.prevent="save"><input id="name" required v-model="name"><button>保存</button></form></dialog><p id="saved">{{saved}}</p><button id="next" @click="next">下一步</button></template><script setup>import {ref} from 'vue';import {useAppStore} from '@/stores/app';import router from '@/router';function next(){router.addRoute({path:'/next',component:import.meta.glob('./Next.vue')['./Next.vue']});router.push('/next')}const data=Object.values(import.meta.glob('../data/*.json',{eager:true,import:'default'}))[0].name;const lazy=import.meta.glob('../data/*.json');lazy['../data/a.json']().then(m=>{if(!m.default.name)throw Error('lazy glob broken')});const appStore=useAppStore(),open=ref(false),name=ref(''),saved=ref('');function add(){if(!appStore.verified){appStore.openRealName();return}open.value=true}function save(){if(!name.value)return;saved.value=name.value;open.value=false}</script>`,
   };
   for (const [file, code] of Object.entries(files)) {
     mkdirSync(join(input, file, ".."), { recursive: true });
@@ -67,6 +67,12 @@ app.on("window-all-closed", () => {});
   const cancelled = validatePrototype(output.html, cancellation.signal);
   setTimeout(() => cancellation.abort(new Error("fixture cancel")), 50);
   await assert.rejects(cancelled, /fixture cancel/);
+  const blocked = await validatePrototype(
+    '<html><body><div id="app"><h1>新增项目</h1><p>需要先完成实名认证才能打开编辑器</p><button>前往实名认证</button></div><script>window.__produckMounted=true</script></body></html>',
+    new AbortController().signal,
+  );
+  assert.equal(blocked.status, "failed");
+  assert(blocked.errors.some((e) => e.includes("前置验证")));
   const gateOutput = await compilePage(dir, snapshot, gate, { responses: [] });
   assert.equal(
     (await validatePrototype(gateOutput.html, new AbortController().signal))
@@ -93,7 +99,23 @@ app.on("window-all-closed", () => {});
   await open(output.html);
   assert.equal(
     await win.webContents.executeJavaScript(
-      "document.body.innerText.includes('实名认证')",
+      "document.querySelector('#gate').open",
+    ),
+    true,
+  );
+  assert.equal(
+    await win.webContents.executeJavaScript(
+      "document.querySelector('#gate-name').checkValidity()",
+    ),
+    false,
+  );
+  await win.webContents.executeJavaScript(
+    "const e=document.querySelector('#gate-name');e.value='Demo';e.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#gate button').click()",
+  );
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(
+    await win.webContents.executeJavaScript(
+      "document.querySelector('#gate').open",
     ),
     false,
   );
@@ -102,7 +124,7 @@ app.on("window-all-closed", () => {});
   );
   assert.equal(
     await win.webContents.executeJavaScript(
-      "document.querySelector('dialog').open",
+      "document.querySelector('#form').open",
     ),
     true,
   );

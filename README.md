@@ -150,4 +150,4 @@ npm run package:mac
 
 源码原型生成或修改后先实际运行并检查基础交互；发现错误最多自动修复两轮，失败候选不能通过。右侧可以查看步骤和错误，旧页面可「重新自检并修复」。静态 Vite glob 与已加载子页面跳转已兼容。
 
-共享前置拦截拆为独立场景，普通页面移除对应拦截分支并保留业务校验。见 [自检与独立拦截操作说明](docs/guides/prototype-self-validation.md) 和 [验证记录](docs/verification/prototype-self-validation.md)。
+0.3.2 已撤回普通页面的自动去拦截：恢复认证入口、弹窗与状态流转，本地模拟认证完成后再推进业务。独立场景仍可单独测试。见 [自检与独立拦截操作说明](docs/guides/prototype-self-validation.md) 和 [验证记录](docs/verification/prototype-self-validation.md)。

@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { expandGlobs } from "../src/source-project/glob-imports.js";
 import {
-  bypassGateBranches,
   discoverGates,
   addGatePages,
 } from "../src/source-project/gate-scenarios.js";
@@ -56,7 +55,7 @@ test("glob preserves keys, exclusions, eager named/raw and lazy imports", () => 
   ])
     assert.throws(() => expandGlobs(code, "src/a.ts", files));
 });
-test("gate removal preserves ordinary validation and independent scene", async () => {
+test("ordinary pages retain gates and validation", async () => {
   const root = mkdtempSync(join(tmpdir(), "produck-gates-"));
   const input = join(root, "input");
   const files: Record<string, string> = {
@@ -75,13 +74,6 @@ test("gate removal preserves ordinary validation and independent scene", async (
       dir = snapshotDirectory(root, snapshot);
     assert.equal(snapshot.gates?.length, 1);
     assert.equal(snapshot.pages.filter((p) => p.kind === "gate").length, 1);
-    const transformed = bypassGateBranches(
-      `function add(){if(!valid){error('必填');return}if(!user.phone){appStore.openRealName();return}open.value=true}`,
-      snapshot.gates!,
-    );
-    assert(transformed.includes("error('必填')"));
-    assert(!transformed.includes("appStore.openRealName"));
-    assert(transformed.includes("open.value=true"));
     const normal = await compilePage(
       dir,
       snapshot,
@@ -89,7 +81,7 @@ test("gate removal preserves ordinary validation and independent scene", async (
       { responses: [] },
     );
     assert(
-      !normal.html
+      normal.html
         .replace(/\\u([0-9a-f]{4})/gi, (_, h) =>
           String.fromCharCode(parseInt(h, 16)),
         )

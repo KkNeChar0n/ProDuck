@@ -1,11 +1,10 @@
 import { expandGlobs } from "./glob-imports.js";
 import {
   discoverGates,
-  bypassGateBranches,
   removeGateMarkup,
   removeGateImports,
 } from "./gate-scenarios.js";
-export const sourceRuntimeVersion = "self-check-1";
+export const sourceRuntimeVersion = "self-check-2";
 import { createOfflineApi } from "./offline-api.js";
 import { prototypeCsp } from "../prototypes/policy.js";
 import { build, type Plugin } from "esbuild";
@@ -68,14 +67,10 @@ export async function compilePage(
   };
   const gates = snapshot.gates ?? discoverGates(snapshot, read);
   const transform = (code: string, file: string) => {
-    if (file === snapshot.layout) code = removeGateImports(code, gates);
-    return expandGlobs(
-      page.kind === "gate" && page.file === file
-        ? code
-        : bypassGateBranches(code, gates),
-      file,
-      [...files],
-    );
+    // A dedicated scene owns its dialog. Ordinary pages retain all prerequisite logic.
+    if (page.kind === "gate" && file === snapshot.layout)
+      code = removeGateImports(code, gates);
+    return expandGlobs(code, file, [...files]);
   };
   const elements: CompiledPage["elements"] = {},
     used = new Set<string>(),
@@ -249,7 +244,9 @@ axios.defaults.adapter=async config=>{const result=window.__produckOfflineReques
             const template = initial.descriptor.template;
             const patched = removeGateMarkup(
               template.content,
-              gates.filter((g) => g.file !== args.path),
+              page.kind === "gate" && args.path === snapshot.layout
+                ? gates
+                : [],
             )
               .replace(
                 /<([A-Za-z][\w-]*)(?=[\s/>])/g,

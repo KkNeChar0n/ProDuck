@@ -83,6 +83,20 @@ export class SourceProjectService {
       );
       this.save(id, state);
     }
+    if (
+      state.snapshot?.pages.some(
+        (p) =>
+          p.kind === "gate" && p.description?.includes("业务页面不会重复触发"),
+      )
+    ) {
+      for (const page of state.snapshot.pages)
+        if (page.kind === "gate")
+          page.description = page.description?.replace(
+            "业务页面不会重复触发此拦截",
+            "业务页面保留原有认证流程",
+          );
+      this.save(id, state);
+    }
     // Backfill existing imported snapshots once, from their saved source copy.
     if (state.snapshot?.pages.some((page) => !page.description)) {
       const root = snapshotDirectory(
@@ -517,7 +531,7 @@ export class SourceProjectService {
         const text = await this.ask(
           id,
           state,
-          `PRODUCK_SELF_REPAIR\n修复离线原型的运行或交互错误。仅返回 JSON {"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}],"mocks":可选完整模拟数据}。只允许已提供源码。不得删除业务页面主体或关闭错误检测来通过检查；保留必填、格式和业务校验；全局认证等前置拦截在独立场景测试，不阻止普通页面。修复真实根因与模拟响应形状。不访问真实后端。\n错误：${JSON.stringify(revision.selfValidation)}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 12000)}\n${this.context(id, revision.snapshot, [revision.snapshot.pages.find((p) => p.id === revision.pageId)!.file, ...revision.files], revision.overrides)}`,
+          `PRODUCK_SELF_REPAIR\n修复离线原型的运行或交互错误。仅返回 JSON {"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}],"mocks":可选完整模拟数据}。只允许已提供源码。不得删除业务页面主体或关闭错误检测来通过检查；保留必填、格式和业务校验；保留认证等前置流程、入口和状态判断，确保本地模拟认证完成后可以进入实际业务页面；不得隐藏认证控件、仅删除触发函数或用说明文字替代编辑器。修复真实根因与模拟响应形状。不访问真实后端。\n错误：${JSON.stringify(revision.selfValidation)}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 12000)}\n${this.context(id, revision.snapshot, [revision.snapshot.pages.find((p) => p.id === revision.pageId)!.file, ...revision.files], revision.overrides)}`,
           signal,
         );
         revision = this.patches(id, revision, this.json(text));

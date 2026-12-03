@@ -120,7 +120,7 @@ export function addGatePages(snapshot: SourceSnapshot, gates: GateScenario[]) {
       route: "/__produck_gate/" + id,
       kind: "gate",
       gateProp: gate.prop,
-      description: `单独测试${gate.title}的输入、校验与提交；业务页面不会重复触发此拦截。`,
+      description: `单独测试${gate.title}的输入、校验与提交；业务页面保留原有认证流程。`,
       reviewHint: "检查空值、格式校验与有效输入提交，确认成功后可重新打开。",
     });
   }
@@ -138,68 +138,6 @@ export function removeGateMarkup(template: string, gates: GateScenario[]) {
   }
   return template;
 }
-export function bypassGateBranches(
-  code: string,
-  gates: GateScenario[],
-): string {
-  if (!gates.length) return code;
-  const triggers = new Set(gates.flatMap((g) => g.triggers));
-  const replacements: { start: number; end: number; text: string }[] = [];
-  const gateCall = (n: any) =>
-    n?.type === "CallExpression" &&
-    ((triggers.has(nameOf(n.callee)) &&
-      gates.some(
-        (g) =>
-          g.triggers.includes(nameOf(n.callee)) &&
-          ((n.callee.type === "MemberExpression" &&
-            nameOf(n.callee.object) === g.binding.split(".").at(-2)) ||
-            gateMeaning.test(nameOf(n.callee))),
-      )) ||
-      (/^(?:open|show|enforce|require)/i.test(nameOf(n.callee)) &&
-        gateMeaning.test(nameOf(n.callee))));
-  const gateMessage = (n: any) =>
-    n?.type === "CallExpression" &&
-    n.arguments?.some(
-      (a: any) =>
-        a.type === "StringLiteral" &&
-        /(?:请|必须|先).{0,16}(?:实名认证|身份认证|登录认证|权限验证)/.test(
-          a.value,
-        ),
-    );
-  const pureGate = (statement: any): boolean => {
-    const list =
-      statement.type === "BlockStatement" ? statement.body : [statement];
-    const gateStatement = (s: any) =>
-      (s.type === "ExpressionStatement" &&
-        (gateCall(s.expression) || gateMessage(s.expression))) ||
-      (s.type === "ReturnStatement" && gateCall(s.argument));
-    return (
-      list.some(gateStatement) &&
-      list.every(
-        (s: any) =>
-          gateStatement(s) || (s.type === "ReturnStatement" && !s.argument),
-      )
-    );
-  };
-  walk(syntax(code), (node) => {
-    if (node.type === "IfStatement" && pureGate(node.consequent)) {
-      replacements.push({
-        start: node.start,
-        end: node.end,
-        text: node.alternate
-          ? code.slice(node.alternate.start, node.alternate.end)
-          : ";",
-      });
-      return false;
-    }
-    if (node.type === "ExpressionStatement" && gateCall(node.expression)) {
-      replacements.push({ start: node.start, end: node.end, text: ";" });
-      return false;
-    }
-  });
-  return edits(code, replacements);
-}
-
 export function removeGateImports(code: string, gates: GateScenario[]): string {
   const replacements: { start: number; end: number; text: string }[] = [];
   walk(syntax(code), (node) => {

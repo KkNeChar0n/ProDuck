@@ -71,7 +71,7 @@ export const validatePrototype: PrototypeValidator = async (html, signal) => {
   };
   const state = () =>
     evaluate(
-      `(()=>{const app=document.querySelector('#app');const marker=document.querySelector('#produck-runtime-issue')?.getAttribute('content');const visible=e=>!!(e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden');return {mounted:!!window.__produckMounted,text:app?.innerText?.slice(0,500),nodes:app?.querySelectorAll('*').length||0,error:marker,inputs:[...document.querySelectorAll('input,textarea,select')].filter(visible).length}})()`,
+      `(()=>{const app=document.querySelector('#app');const marker=document.querySelector('#produck-runtime-issue')?.getAttribute('content');const visible=window.__produckCheckVisible;return {mounted:!!window.__produckMounted,text:app?.innerText?.slice(0,18000),nodes:app?.querySelectorAll('*').length||0,error:marker,inputs:[...document.querySelectorAll('input,textarea,select')].filter(visible).length}})()`,
     );
   const inspect = async (label: string) => {
     await pause(250);
@@ -87,7 +87,7 @@ export const validatePrototype: PrototypeValidator = async (html, signal) => {
     return s;
   };
   try {
-    const document = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"><script>${previewCookieBootstrap}${previewRuntimeBootstrap}window.alert=()=>{};window.confirm=()=>true;window.prompt=(_,value="")=>value;</script></head><body>${html}</body></html>`;
+    const document = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"><script>${previewCookieBootstrap}${previewRuntimeBootstrap}window.alert=()=>{};window.confirm=()=>true;window.prompt=(_,value="")=>value;window.__produckCheckVisible=e=>{const r=e.getBoundingClientRect();if(!r.width||!r.height||getComputedStyle(e).visibility==='hidden')return false;const x=Math.max(0,Math.min(innerWidth-1,r.left+r.width/2)),y=Math.max(0,Math.min(innerHeight-1,r.top+r.height/2));const top=document.elementFromPoint(x,y);return !!top&&(top===e||e.contains(top))};</script></head><body>${html}</body></html>`;
     await wc.loadURL(
       "data:text/html;charset=utf-8," + encodeURIComponent(document),
     );
@@ -101,12 +101,17 @@ export const validatePrototype: PrototypeValidator = async (html, signal) => {
     await inspect("首次加载与页面内容");
     if (!errors.size) {
       // Bounded discovery: click actual visible controls, never links/downloads/destructive commands.
-      const controls = await evaluate(
-        `(()=>{const visible=e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';return [...document.querySelectorAll('button,[role="button"]')].filter(e=>visible(e)&&!e.disabled&&/新建|新增|添加|编辑|详情|查询|搜索|下一步|提交|保存|验证/.test(e.innerText)&&!/删除|移除|注销|支付|下载|导出/.test(e.innerText)).slice(0,6).map((e,i)=>{e.setAttribute('data-produck-check',String(i));return {key:String(i),text:e.innerText.slice(0,70)}})})()`,
-      );
-      for (const control of controls) {
+      const visited: string[] = [];
+      let attempted = 0;
+      for (let round = 0; round < 12; round++) {
+        const control = await evaluate(
+          `(()=>{const visible=window.__produckCheckVisible;const inputs=[...document.querySelectorAll('input,textarea,select')].some(e=>visible(e)&&!e.disabled);const seen=${JSON.stringify(visited)};const buttons=[...document.querySelectorAll('button,[role="button"]')].filter(e=>visible(e)&&!e.disabled&&/新建|新增|添加|编辑|详情|查询|搜索|下一步|提交|保存|验证|认证|登录|^返回/.test(e.innerText)&&!/删除|移除|注销|支付|下载|导出/.test(e.innerText)&&!(inputs&&/^返回/.test(e.innerText.trim()))).map(e=>({e,text:e.innerText.trim().slice(0,70),key:(e.getAttribute('data-produck-id')||e.id||e.tagName)+':'+e.innerText.trim().slice(0,70)})).filter(x=>!seen.includes(x.key));buttons.sort((a,b)=>Number(/提交.*认证|提交验证/.test(b.text))-Number(/提交.*认证|提交验证/.test(a.text)));const x=buttons[0];if(!x)return null;document.querySelectorAll('[data-produck-check]').forEach(e=>e.removeAttribute('data-produck-check'));x.e.setAttribute('data-produck-check','active');return {key:'active',identity:x.key,text:x.text}})()`,
+        );
+        if (!control) break;
+        visited.push(control.identity);
+        attempted++;
         const clicked = await evaluate(
-          `(()=>{const e=document.querySelector('[data-produck-check="${control.key}"]');if(!e||e.disabled||!e.getClientRects().length)return false;e.click();return true})()`,
+          `(()=>{const e=document.querySelector('[data-produck-check="${control.key}"]');if(!e||e.disabled||!window.__produckCheckVisible(e))return false;e.click();return true})()`,
         );
         if (!clicked) {
           report.steps.push({
@@ -119,21 +124,34 @@ export const validatePrototype: PrototypeValidator = async (html, signal) => {
         await inspect("点击：" + control.text);
         if (errors.size) break;
         const filled = await evaluate(
-          `(()=>{let count=0;for(const e of document.querySelectorAll('input,textarea,select')){if(!e.getClientRects().length||e.disabled||e.readOnly||['file','hidden','submit','button'].includes(e.type))continue;if(e.tagName==='SELECT'){const o=[...e.options].find(o=>o.value&&!o.disabled);if(o)e.value=o.value}else if(e.type==='checkbox'||e.type==='radio')e.checked=true;else{const label=[e.type,e.name,e.placeholder,e.closest('label')?.innerText].join(' ');const value=/email|邮箱/i.test(label)?'demo@example.com':/phone|tel|手机/i.test(label)?'13800138000':/验证码|code/i.test(label)?'123456':e.type==='number'?'1':e.type==='date'?'2026-01-01':/url|网址|域名/i.test(label)?'example.com':/password|密码/i.test(label)?'Demo123456!':'演示数据';const setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value')?.set;setter?setter.call(e,value):e.value=value;}e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));count++}return count})()`,
+          `(()=>{let count=0;for(const e of document.querySelectorAll('input,textarea,select')){if(!window.__produckCheckVisible(e)||e.disabled||e.readOnly||['file','hidden','submit','button'].includes(e.type))continue;if(e.tagName==='SELECT'){const o=[...e.options].find(o=>o.value&&!o.disabled);if(o)e.value=o.value}else if(e.type==='checkbox'||e.type==='radio')e.checked=true;else{const label=[e.type,e.name,e.placeholder,e.closest('label')?.innerText].join(' ');const value=/email|邮箱/i.test(label)?'demo@example.com':/phone|tel|手机/i.test(label)?'13800138000':/验证码|code/i.test(label)?'123456':e.type==='number'?'1':e.type==='date'?'2026-01-01':/url|网址|域名/i.test(label)?'example.com':/password|密码/i.test(label)?'Demo123456!':'演示数据';const setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value')?.set;setter?setter.call(e,value):e.value=value;}e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));count++}return count})()`,
         );
         if (filled) {
           await inspect("填写 " + filled + " 个可见字段");
           const submitted = await evaluate(
-            `(()=>{const e=[...document.querySelectorAll('button')].find(e=>e.getClientRects().length&&!e.disabled&&/^(保存|提交|下一步|确定|提交验证|确认提交)/.test(e.innerText.trim())&&!/删除|支付/.test(e.innerText));if(!e)return '';e.click();return e.innerText.slice(0,70)})()`,
+            `(()=>{const e=[...document.querySelectorAll('button')].find(e=>window.__produckCheckVisible(e)&&!e.disabled&&/^(保存|提交|下一步|确定|提交验证|确认提交)/.test(e.innerText.trim())&&!/删除|支付/.test(e.innerText));if(!e)return '';e.click();return e.innerText.slice(0,70)})()`,
           );
-          if (submitted) await inspect("有效示例输入后：" + submitted);
+          if (submitted) await inspect("示例输入后尝试：" + submitted);
         }
         if (errors.size) break;
         await evaluate(
-          `(()=>{const e=[...document.querySelectorAll('button')].find(e=>e.getClientRects().length&&!e.disabled&&/^(取消|关闭)$/.test(e.innerText.trim()));e?.click()})()`,
+          `(()=>{const e=[...document.querySelectorAll('button')].find(e=>window.__produckCheckVisible(e)&&!e.disabled&&/^(取消|关闭)$/.test(e.innerText.trim()));e?.click()})()`,
         );
       }
-      if (!controls.length)
+      const end = await state();
+      if (
+        /(?:请先|需要先|必须先|尚未|未完成)[^\n。]{0,28}(?:认证|登录|授权)/.test(
+          end.text ?? "",
+        )
+      ) {
+        errors.add("仍停在前置验证提示页，未确认能够进入后续业务页面");
+        report.steps.push({
+          label: "前置验证后继续操作",
+          status: "failed",
+          detail: "认证或登录条件仍未完成，不能仅以没有运行异常判定通过",
+        });
+      }
+      if (!attempted)
         report.steps.push({
           label: "基础交互",
           status: "skipped",
