@@ -1,3 +1,4 @@
+import { NavigationPanel } from "./NavigationPanel";
 import { useEffect, useState } from "react";
 import { desktop } from "../bridge";
 import type { VersionWorkflowState } from "../../contracts/version-workflow";
@@ -9,6 +10,7 @@ export function DataFillPanel({
   busy,
   run,
   select,
+  preview,
 }: {
   id: string;
   workflow: VersionWorkflowState;
@@ -16,6 +18,7 @@ export function DataFillPanel({
   busy: boolean;
   run: (fn: () => Promise<unknown>) => void;
   select: (pageId: string) => void;
+  preview: (versionId: string) => void;
 }) {
   const [url, setUrl] = useState(workflow.capture?.url ?? ""),
     [page, setPage] = useState(pages[0]?.id ?? ""),
@@ -30,8 +33,10 @@ export function DataFillPanel({
   }, [page, JSON.stringify(workflow.datasets[page])]);
   return (
     <section className="data-fill-panel">
-      <h3>数据填充</h3>
-      <p>页面代码已固定。可从已登录系统采集演示数据，也可以跳过。</p>
+      <h3>数据填充与页面串联</h3>
+      <p>
+        页面代码已固定。可从已登录系统采集演示数据，数据填充可跳过；随后核对菜单和页面串联。
+      </p>
       <label>
         填充页面
         <select value={page} onChange={(e) => setPage(e.target.value)}>
@@ -93,23 +98,31 @@ export function DataFillPanel({
           保存数据并预览
         </button>
       </details>
+      <NavigationPanel
+        id={id}
+        workflow={workflow}
+        pages={pages}
+        busy={busy}
+        run={run}
+        preview={preview}
+      />
       <div className="source-actions">
         <button
-          disabled={busy}
+          disabled={busy || !workflow.navigation?.confirmed}
           onClick={() =>
             run(() => desktop().versionWorkflow.beginIteration(id, true))
           }
         >
-          跳过，进入正式迭代
+          跳过数据，进入正式迭代
         </button>
         <button
           className="primary"
-          disabled={busy}
+          disabled={busy || !workflow.navigation?.confirmed}
           onClick={() =>
             run(() => desktop().versionWorkflow.beginIteration(id, false))
           }
         >
-          数据确认完成，开始迭代
+          数据与串联完成，开始迭代
         </button>
       </div>
     </section>

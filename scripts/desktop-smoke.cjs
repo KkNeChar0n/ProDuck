@@ -68,6 +68,13 @@ async function wait(check, label = "condition") {
 }
 (async () => {
   server = createServer((req, res) => {
+    if (req.method === "GET") {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.end(
+        `<html><head><title>${req.url.includes("reports") ? "报表" : "客户管理"}</title></head><body><nav><div role="group" aria-label="业务中心"><a href="/live/customers">客户管理</a><a href="/live/reports">报表</a></div></nav><h1>线上关系验证页面</h1></body></html>`,
+      );
+      return;
+    }
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
@@ -95,6 +102,19 @@ async function wait(check, label = "condition") {
           : prompt.includes("PRD 草稿")
             ? "# 客户管理 PRD\n## 目标\n管理客户名单。\n## 验收\n新增后显示模拟结果。"
             : JSON.stringify(mocks);
+      if (prompt.startsWith("PRODUCK_NAVIGATION")) {
+        const pages = JSON.parse(
+          prompt.split("页面：")[1].split("\n观察证据：")[0],
+        );
+        const evidence = JSON.parse(prompt.split("\n观察证据：")[1]);
+        content = JSON.stringify({
+          matches: evidence.map((i) => ({
+            id: i.id,
+            pageId: pages.find((p) => p.title === i.label)?.id ?? null,
+            reason: "fixture title match",
+          })),
+        });
+      }
       if (prompt.startsWith("你是 Produck Talk"))
         content =
           "可以先讨论当前客户页面的布局，建议保持列表与新增入口清晰。这里仅讨论，不修改原型。";
@@ -715,6 +735,19 @@ async function wait(check, label = "condition") {
     "docs/verification/canvas-toolbar-overlap.png",
     (await window.capturePage()).toPNG(),
   );
+  assert.equal(
+    await wc.executeJavaScript(
+      `Array.from(document.querySelectorAll('.page-task-actions')).every(row=>{const buttons=Array.from(row.querySelectorAll('button'));return buttons.length>0&&buttons.every(b=>Math.abs(b.getBoundingClientRect().y-buttons[0].getBoundingClientRect().y)<2)})`,
+    ),
+    true,
+    "task actions share one row",
+  );
+  assert.equal(
+    await wc.executeJavaScript(
+      "getComputedStyle(document.querySelector('.talk-trigger')).textDecorationLine",
+    ),
+    "underline",
+  );
   const beforeTalk = await invoke("workbench.versions", id);
   await wc.executeJavaScript("document.querySelector('.talk-trigger').click()");
   await wait(
@@ -888,6 +921,36 @@ async function wait(check, label = "condition") {
     (await invoke("versionWorkflow.state", id)).baseline,
     frozen.baseline,
   );
+  await assert.rejects(
+    invoke("versionWorkflow.beginIteration", id, true),
+    /串联/,
+  );
+  await invoke(
+    "versionWorkflow.openDataBrowser",
+    id,
+    `http://127.0.0.1:${server.address().port}/live/customers`,
+  );
+  await invoke("versionWorkflow.collectNavigation", id);
+  const navigation = (await invoke("versionWorkflow.state", id)).navigation;
+  assert(navigation.visitedUrls.length >= 2);
+  assert(
+    navigation.items.some(
+      (i) => i.parents.includes("业务中心") && i.pageId === pageId,
+    ),
+  );
+  assert(navigation.items.every((i) => i.pageId));
+  await wait(
+    () => wc.executeJavaScript("!!document.querySelector('.navigation-panel')"),
+    "navigation controls visible",
+  );
+  await new Promise((r) => setTimeout(r, 250));
+  writeFileSync(
+    "docs/verification/page-navigation-panel.png",
+    (await window.capturePage()).toPNG(),
+  );
+  await invoke("versionWorkflow.confirmNavigation", id);
+  const dataBundle = await invoke("versionWorkflow.previewNavigation", id);
+  assert(readFileSync(dataBundle.path, "utf8").includes("系统菜单"));
   await invoke("versionWorkflow.beginIteration", id, false);
   const iteration = await invoke("sourceProject.state", id);
   assert.notEqual(
@@ -931,6 +994,63 @@ async function wait(check, label = "condition") {
       "document.body.innerText.includes('数据填充客户')",
     ),
     true,
+  );
+  await exportedWc.executeJavaScript(
+    "document.querySelector('#toggle-menu').click()",
+  );
+  assert.equal(
+    await exportedWc.executeJavaScript(
+      "document.querySelector('#system-menu').textContent.includes('业务中心')",
+    ),
+    true,
+  );
+  await new Promise((r) => setTimeout(r, 250));
+  writeFileSync(
+    "docs/verification/page-navigation-export.png",
+    (await standalone.capturePage()).toPNG(),
+  );
+  await exportedWc.executeJavaScript(
+    `document.querySelector('[data-nav-page="${otherId}"]').click()`,
+  );
+  await wait(
+    () =>
+      exportedWc.executeJavaScript(
+        `document.querySelector('#pages').value===${JSON.stringify(otherId)}`,
+      ),
+    "menu switches page",
+  );
+  await exportedWc.executeJavaScript(
+    "document.querySelector('#nav-back').click()",
+  );
+  await wait(
+    () =>
+      exportedWc.executeJavaScript(
+        `document.querySelector('#pages').value===${JSON.stringify(pageId)}`,
+      ),
+    "back restores page",
+  );
+  await exportedFrame().executeJavaScript(
+    `(()=>{const a=document.createElement('a');a.href='/live/reports';a.textContent='报表';document.body.appendChild(a);a.click()})()`,
+  );
+  await wait(
+    () =>
+      exportedWc.executeJavaScript(
+        `document.querySelector('#pages').value===${JSON.stringify(otherId)}`,
+      ),
+    "online link maps to bundled prototype",
+  );
+  await exportedWc.executeJavaScript(
+    "document.querySelector('#nav-back').click()",
+  );
+  await exportedFrame().executeJavaScript(
+    `parent.postMessage({type:'produck-route',route:'/missing'},'*')`,
+  );
+  await wait(
+    () =>
+      exportedWc.executeJavaScript(
+        "document.querySelector('#route-notice').textContent.includes('未纳入')",
+      ),
+    "missing route visible",
   );
   await wait(
     () =>
@@ -1028,6 +1148,33 @@ async function wait(check, label = "condition") {
   );
   console.log(
     `PASS source desktop: import, memory, actual Vue, mock list/save, blocked network, page gate, element edit, original intact, docs, restore, retry, cancellation, full canvas; ${requestCount} fixture requests`,
+  );
+  const deleteScope = await invoke(
+    "releases.create",
+    project.id,
+    "任务删除验证",
+  );
+  const deleteId = deleteScope.activeReleaseId;
+  await invoke("sourceProject.import", deleteId, input);
+  const beforeDelete = await invoke("sourceProject.state", deleteId);
+  const deletePage = beforeDelete.snapshot.pages[0].id;
+  dialog.showMessageBox = async () => ({ response: 0 });
+  assert.equal(
+    await invoke("sourceProject.deletePage", deleteId, deletePage),
+    false,
+  );
+  assert.equal(
+    (await invoke("sourceProject.state", deleteId)).snapshot.pages.length,
+    2,
+  );
+  dialog.showMessageBox = async () => ({ response: 1 });
+  assert.equal(
+    await invoke("sourceProject.deletePage", deleteId, deletePage),
+    true,
+  );
+  assert.equal(
+    (await invoke("sourceProject.state", deleteId)).snapshot.pages.length,
+    1,
   );
   await wc.loadURL("about:blank");
   stopModels();

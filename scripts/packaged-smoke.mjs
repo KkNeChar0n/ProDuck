@@ -83,6 +83,8 @@ try {
   run(join(bundle, "Contents/MacOS/Electron"), [], { cwd: work, env });
   verifyRuntime(appRoot, manifest);
   for (const name of [
+    "page-navigation-panel.png",
+    "page-navigation-export.png",
     "version-talk.png",
     "source-workbench.png",
     "source-preview.png",

@@ -32,9 +32,12 @@ export interface SourceProjectState {
     startedAt: string;
   };
   candidates: Record<string, string>;
+  deletedPageIds?: string[];
+  deletedPages?: SourcePage[];
 }
 export interface SourceProjectBridge {
   state(id: string): Promise<SourceProjectState>;
+  deletePage(id: string, pageId: string): Promise<boolean>;
   import(id: string, path?: string): Promise<SourceProjectState | null>;
   understand(id: string): Promise<SourceProjectState>;
   approveMemory(id: string, markdown: string): Promise<SourceProjectState>;

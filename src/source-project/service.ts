@@ -136,6 +136,24 @@ export class SourceProjectService {
     this.save(id, state);
     return state;
   }
+  deletePage(id: string, pageId: string) {
+    requirePhase(this.projects.context(id).workspace, ["understand"]);
+    if (this.running.has(id)) throw new Error("请先停止当前任务再删除页面");
+    const state = this.state(id);
+    if (!state.snapshot?.pages.some((p) => p.id === pageId))
+      throw new Error("页面任务不存在");
+    state.deletedPages = [
+      ...(state.deletedPages ?? []),
+      state.snapshot.pages.find((p) => p.id === pageId)!,
+    ];
+    state.snapshot.pages = state.snapshot.pages.filter((p) => p.id !== pageId);
+    state.deletedPageIds = [
+      ...new Set([...(state.deletedPageIds ?? []), pageId]),
+    ];
+    delete state.candidates[pageId];
+    if (state.task?.pageId === pageId) delete state.task;
+    this.save(id, state);
+  }
   cancel(id: string) {
     this.running.get(id)?.abort(new Error("用户停止任务"));
   }
@@ -601,6 +619,8 @@ export class SourceProjectService {
     batch?: ElementPromptBatch,
     previewState?: import("../contracts/workbench.js").PreviewState,
   ): PrototypeVersion {
+    if (state.deletedPageIds?.includes(revision.pageId))
+      throw new Error("该页面任务已删除");
     const page = revision.snapshot.pages.find((p) => p.id === revision.pageId)!;
     const version = this.versions.create(id, html, [], baselineId ?? null, {
       request: prompt,
@@ -636,6 +656,8 @@ export class SourceProjectService {
   ) {
     if (this.running.has(id)) throw new Error("请等待当前任务结束");
     const state = this.state(id);
+    if (state.deletedPageIds?.includes(revision.pageId))
+      throw new Error("该页面任务已删除");
     if (state.snapshot?.id !== revision.snapshot.id)
       throw new Error("源码快照不匹配");
     const root = snapshotDirectory(
@@ -845,6 +867,8 @@ export class SourceProjectService {
       readFileSync(this.path(id, `revisions/${versionId}.json`), "utf8"),
     );
     const state = this.state(id);
+    if (state.deletedPageIds?.includes(revision.pageId))
+      throw new Error("该页面任务已删除");
     if (state.snapshot?.id !== revision.snapshot.id)
       throw new Error(
         "此原型属于其他源码快照，仍可查看；请先导入对应源码再调整",

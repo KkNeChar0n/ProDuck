@@ -259,7 +259,7 @@ export function Workbench({
       <nav className="workflow-phases" aria-label="版本阶段">
         {[
           ["understand", "1 理解产品"],
-          ["data", "2 数据填充"],
+          ["data", "2 数据与串联"],
           ["iterate", "3 正式迭代"],
         ].map(([key, label]) => (
           <span key={key} className={workflow.phase === key ? "active" : ""}>
@@ -616,7 +616,7 @@ export function Workbench({
                         : "尚未制作"}
                     </small>
                   </div>
-                  <div>
+                  <div className="page-task-actions">
                     {version && (
                       <button onClick={() => setSelected(version.id)}>
                         {version.id === selected ? "正在查看" : "查看"}
@@ -638,6 +638,34 @@ export function Workbench({
                         {version ? "重制" : "制作"}
                       </button>
                     )}
+                    {workflow.phase === "understand" && (
+                      <button
+                        className="text-delete"
+                        disabled={busy || running}
+                        onClick={() =>
+                          void perform(async () => {
+                            const removed =
+                              await desktop().sourceProject.deletePage(
+                                projectId,
+                                p.id,
+                              );
+                            if (removed) {
+                              if (
+                                currentPage?.id === p.id ||
+                                version?.id === selected
+                              ) {
+                                setSelected("");
+                                setDetails(null);
+                                await desktop().workbench.hide();
+                              }
+                              await refresh();
+                            }
+                          })
+                        }
+                      >
+                        删除
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -651,6 +679,7 @@ export function Workbench({
           disabled={
             busy ||
             running ||
+            !state?.snapshot?.pages.length ||
             !state?.snapshot?.pages.every(
               (p) =>
                 versions.find((v) => v.id === state.candidates[p.id])?.approved,
@@ -670,6 +699,7 @@ export function Workbench({
         <DataFillPanel
           id={projectId}
           workflow={workflow}
+          preview={setSelected}
           pages={state?.snapshot?.pages ?? []}
           busy={busy}
           select={(pageId) => {

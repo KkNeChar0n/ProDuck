@@ -143,6 +143,8 @@ export class VersionWorkflow {
         w = this.state(id);
       if (!s.snapshot || !s.approvedMemoryHash)
         throw new Error("请先审核产品理解");
+      if (!s.snapshot.pages.length)
+        throw new Error("请至少保留一个页面再固定现状");
       const candidates: Record<string, string> = {},
         codeHashes: Record<string, string> = {};
       for (const page of s.snapshot.pages) {
@@ -168,6 +170,7 @@ export class VersionWorkflow {
       requirePhase(this.workspace(id), ["data"]);
       const w = this.state(id);
       if (!w.baseline) throw new Error("请先固定现状基线");
+      if (!w.navigation?.confirmed) throw new Error("请先识别并确认页面串联");
       for (const [pageId, vid] of Object.entries(w.baseline.candidates))
         if (this.codeHash(id, vid) !== w.baseline.codeHashes[pageId])
           throw new Error("现状基线已变化，请核对源码");
@@ -177,6 +180,40 @@ export class VersionWorkflow {
       w.dataSkipped = skip;
       this.save(id, w);
     });
+  }
+  mapNavigation(id: string, itemId: string, pageId: string | null) {
+    requirePhase(this.workspace(id), ["data"]);
+    const w = this.state(id);
+    if (w.navigation?.progress?.status === "running")
+      throw new Error("请先停止识别");
+    const item = w.navigation?.items.find((i) => i.id === itemId);
+    if (
+      !item ||
+      (pageId !== null &&
+        !this.source.state(id).snapshot?.pages.some((p) => p.id === pageId))
+    )
+      throw new Error("菜单或页面不存在");
+    item.pageId = pageId ?? undefined;
+    item.ignored = pageId === null;
+    item.reason =
+      pageId === null ? "用户确认不纳入本版本导航" : "用户确认页面对应关系";
+    w.navigation!.confirmed = false;
+    delete w.export;
+    this.save(id, w);
+  }
+  confirmNavigation(id: string) {
+    requirePhase(this.workspace(id), ["data"]);
+    const w = this.state(id),
+      nav = w.navigation;
+    if (!nav?.items.length || !nav.visitedUrls.length)
+      throw new Error("请先从已登录的线上环境识别页面关系");
+    if (nav.progress?.status === "running") throw new Error("请等待识别结束");
+    if (nav.items.some((i) => !i.pageId && !i.ignored))
+      throw new Error("请先匹配或忽略待确认项");
+    if (!nav.items.some((i) => i.pageId && !i.ignored))
+      throw new Error("请至少匹配一个页面");
+    nav.confirmed = true;
+    this.save(id, w);
   }
   dataset(id: string, pageId: string, json: string) {
     requirePhase(this.workspace(id), ["data"]);
@@ -252,6 +289,8 @@ export class VersionWorkflow {
       candidates: s.candidates,
       datasets: w.datasets,
       notes: w.notes,
+      navigation: w.navigation?.items,
+      phase: w.phase,
     });
   }
   compare(id: string, pageId: string) {
@@ -314,10 +353,11 @@ export class VersionWorkflow {
   }
   async export(id: string) {
     return this.locked(id, async () => {
-      requirePhase(this.workspace(id), ["iterate"]);
+      requirePhase(this.workspace(id), ["data", "iterate"]);
       const s = this.source.state(id),
         w = this.state(id);
-      if (!s.snapshot || !w.baseline) throw new Error("请先进入正式迭代");
+      if (!s.snapshot || !w.baseline)
+        throw new Error("请先完成页面绘制并固定现状");
       const beforeFingerprint = this.fingerprint(id);
       const pages = [];
       for (const page of s.snapshot.pages) {
@@ -343,6 +383,7 @@ export class VersionWorkflow {
         this.projects.context(id).name,
         pages,
         w.notes,
+        w.navigation,
       );
       const version = this.versions.create(id, html, [], null, {
         request: "本迭代全部已审核页面与需求说明",
@@ -352,6 +393,7 @@ export class VersionWorkflow {
           coreFingerprint: hash({
             candidates: s.candidates,
             datasets: w.datasets,
+            navigation: w.navigation?.items,
           }),
           pageIds: pages.map((p) => p.id),
           context: JSON.stringify({

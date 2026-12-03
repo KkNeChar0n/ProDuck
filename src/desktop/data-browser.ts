@@ -7,6 +7,7 @@ export interface BrowserSample {
   text: string;
   tables: string[][][];
   links: { url: string; text: string }[];
+  menu?: { url?: string; text: string; parents: string[] }[];
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export function safeDataUrl(value: string, origin?: string): string {
@@ -22,9 +23,10 @@ export function safeDataUrl(value: string, origin?: string): string {
     /(?:logout|logoff|delete|remove|destroy|revoke|submit|approve|cancel|purchase|pay)(?:\b|\/)/i.test(
       u.pathname + u.hash,
     ) ||
-    [...u.searchParams.keys()].some((k) =>
-      /token|secret|password|authorization|action/i.test(k),
-    )
+    [
+      ...u.searchParams.keys(),
+      ...new URLSearchParams(u.hash.split("?")[1] ?? "").keys(),
+    ].some((k) => /token|secret|password|authorization|action/i.test(k))
   )
     throw new Error("该地址可能触发操作或包含凭证，不能作为数据采集入口");
   return u.href;
@@ -135,16 +137,24 @@ export class DataBrowser {
         ],
         { stdio: "ignore" },
       );
-      let failed = false;
-      this.child.on("error", () => (failed = true));
-      this.child.on("exit", () => {
+      let failure = "";
+      this.child.on("error", (error) => {
+        failure = error.message;
+      });
+      this.child.on("exit", (code, signal) => {
+        failure = `Chrome 已退出（${signal || code}）`;
         this.child = undefined;
         this.port = undefined;
       });
-      for (let i = 0; i < 100 && !existsSync(portFile) && !failed; i++)
+      for (let i = 0; i < 200 && !existsSync(portFile) && !failure; i++)
         await sleep(100);
-      if (failed || !existsSync(portFile))
-        throw new Error("无法启动独立 Chrome 数据浏览器");
+      if (failure || !existsSync(portFile)) {
+        this.child?.kill();
+        this.child = undefined;
+        throw new Error(
+          `无法启动独立 Chrome 数据浏览器：${failure || "20 秒内未就绪，请重试"}`,
+        );
+      }
       this.port = Number(readFileSync(portFile, "utf8").split("\n")[0]);
     } else
       await fetch(
@@ -194,9 +204,33 @@ export class DataBrowser {
   async sample(signal: AbortSignal): Promise<BrowserSample> {
     if (signal.aborted) throw new Error("采集已停止");
     const c = this.client ?? (await this.connect());
+    let ready = false;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      signal.throwIfAborted();
+      const state = await c.send("Runtime.evaluate", {
+        returnByValue: true,
+        expression:
+          "({url:location.href,ready:document.readyState,body:!!document.body})",
+      });
+      const value = state.result?.value;
+      try {
+        ready =
+          value?.body &&
+          value.ready !== "loading" &&
+          new URL(value.url).origin === this.origin;
+      } catch {
+        ready = false;
+      }
+      if (ready) break;
+      await sleep(100);
+    }
+    if (!ready)
+      throw new Error(
+        "业务页面尚未加载完成，请确认 Chrome 中已打开业务系统、完成登录且没有网络错误，然后重试。",
+      );
     const result = await c.send("Runtime.evaluate", {
       returnByValue: true,
-      expression: `(()=>{const clean=s=>String(s||'').replace(/(?:Bearer\\s+)[\\w.\\-]+/gi,'[已移除凭证]').slice(0,18000);return {url:location.href,title:document.title,text:clean(document.body.innerText),tables:Array.from(document.querySelectorAll('table')).slice(0,8).map(t=>Array.from(t.querySelectorAll('tr')).slice(0,16).map(r=>Array.from(r.querySelectorAll('th,td')).slice(0,20).map(c=>clean(c.innerText).slice(0,250)))),links:Array.from(document.querySelectorAll('a[href]')).slice(0,150).map(a=>({url:a.href,text:a.innerText.slice(0,80)}))}})()`,
+      expression: `(()=>{const clean=s=>String(s||'').replace(/(?:Bearer\\s+)[\\w.\\-]+/gi,'[已移除凭证]').slice(0,18000);return {url:location.href,title:document.title,text:clean(document.body.innerText),menu:Array.from(document.querySelectorAll('nav a,aside a,[role="menuitem"],.el-menu-item,.ant-menu-item,.el-sub-menu__title,.ant-menu-submenu-title')).filter(el=>el.getBoundingClientRect().width>0).slice(0,150).map(el=>{const a=el.matches('a')?el:el.querySelector('a[href]');const raw=a?.getAttribute('href')||el.getAttribute('data-route')||el.getAttribute('data-index');const parents=[];let p=el.parentElement;while(p&&p!==document.body){if(p.matches('li,[role="group"],.el-sub-menu,.ant-menu-submenu')){const heading=p.querySelector(':scope > .el-sub-menu__title,:scope > .ant-menu-submenu-title,:scope > [role="menuitem"],:scope > a,:scope > span,:scope > button');const groupLabel=p.getAttribute('aria-label')||document.getElementById(p.getAttribute('aria-labelledby')||'')?.innerText;const label=groupLabel||(p.getAttribute('role')==='group'?'':heading?.innerText);if(label&&(groupLabel||heading!==el))parents.unshift(clean(label).slice(0,80))}p=p.parentElement}return {text:clean(el.innerText).slice(0,80),url:raw&&(raw.startsWith('/')||raw.startsWith('#')||raw.startsWith('http'))?new URL(raw,location.href).href:undefined,parents:parents.slice(0,6)}}),tables:Array.from(document.querySelectorAll('table')).slice(0,8).map(t=>Array.from(t.querySelectorAll('tr')).slice(0,16).map(r=>Array.from(r.querySelectorAll('th,td')).slice(0,20).map(c=>clean(c.innerText).slice(0,250)))),links:Array.from(document.querySelectorAll('a[href]')).slice(0,150).map(a=>({url:a.href,text:a.innerText.slice(0,80)}))}})()`,
     });
     if (signal.aborted) throw new Error("采集已停止");
     const sample = result.result?.value as BrowserSample;
@@ -206,6 +240,16 @@ export class DataBrowser {
       try {
         safeDataUrl(link.url, this.origin);
         return !!link.text.trim();
+      } catch {
+        return false;
+      }
+    });
+    sample.menu = (sample.menu ?? []).filter((item) => {
+      if (!item.text.trim()) return false;
+      if (!item.url) return true;
+      try {
+        safeDataUrl(item.url, this.origin);
+        return true;
       } catch {
         return false;
       }

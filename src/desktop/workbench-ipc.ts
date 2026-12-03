@@ -96,7 +96,10 @@ export function registerWorkbenchIpc(
   });
   workflowHandle("freeze", (id) => versionWorkflow.freeze(id));
   workflowHandle("begin", (id, skip) => {
-    if (versionWorkflow.state(id).capture?.status === "running")
+    if (
+      versionWorkflow.state(id).capture?.status === "running" ||
+      versionWorkflow.state(id).navigation?.progress?.status === "running"
+    )
       throw new Error("请先停止数据采集");
     return versionWorkflow.beginIteration(id, skip === true);
   });
@@ -104,6 +107,14 @@ export function registerWorkbenchIpc(
     versionWorkflow.dataset(id, pageId, json),
   );
   workflowHandle("open-browser", (id, url) => dataFill.open(id, url));
+  workflowHandle("navigation-collect", (id) => dataFill.collectNavigation(id));
+  workflowHandle("navigation-map", (id, itemId, pageId) =>
+    versionWorkflow.mapNavigation(id, itemId, pageId),
+  );
+  workflowHandle("navigation-confirm", (id) =>
+    versionWorkflow.confirmNavigation(id),
+  );
+  workflowHandle("navigation-preview", (id) => versionWorkflow.export(id));
   workflowHandle("collect", (id, pageId) => dataFill.collect(id, pageId));
   workflowHandle("cancel", (id) => dataFill.cancel(id));
   workflowHandle("note", (id, note) => versionWorkflow.notes(id, note));
@@ -123,6 +134,31 @@ export function registerWorkbenchIpc(
     }
     return result;
   });
+  ipcMain.handle(
+    "source-project:delete-page",
+    async (e, id: string, pageId: string) => {
+      trusted(e, id);
+      const page = sourceProject
+        .state(id)
+        .snapshot?.pages.find((p) => p.id === pageId);
+      const win = getWindow();
+      if (!page || !win) throw new Error("页面任务不存在");
+      const result = await dialog.showMessageBox(win, {
+        type: "warning",
+        title: "删除页面任务",
+        message: `删除「${page.title}」？`,
+        detail:
+          "该页面将从本版本任务清单移除，不再要求制作或审核，也不纳入后续整站原型。原始源码文件保留。",
+        buttons: ["取消", "删除页面任务"],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (result.response !== 1) return false;
+      sourceProject.deletePage(id, pageId);
+      return true;
+    },
+  );
   ipcMain.handle("source-project:state", (e, id: string) => {
     trusted(e, id);
     return sourceProject.state(id);

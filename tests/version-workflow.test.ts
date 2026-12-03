@@ -110,6 +110,33 @@ test("freeze separates data and iteration; comparison reuses baseline rather tha
       f.workflow.state(first).baseline!.codeHashes[page.id],
       baseline.codeHashes[page.id],
     );
+    await assert.rejects(f.workflow.beginIteration(first, true), /串联/);
+    const navigationState = f.workflow.state(first);
+    navigationState.navigation = {
+      items: [
+        {
+          id: "menu",
+          label: page.title,
+          parents: ["业务"],
+          url: "https://example.com" + page.route,
+          sourceUrl: "https://example.com",
+          kind: "menu",
+          pageId: page.id,
+          reason: "测试观察",
+        },
+      ],
+      visitedUrls: ["https://example.com"],
+      confirmed: false,
+      updatedAt: new Date().toISOString(),
+    };
+    f.workflow.save(first, navigationState);
+    f.workflow.confirmNavigation(first);
+    const combined = await f.workflow.export(first);
+    assert.match(readFileSync(combined.path, "utf8"), /系统菜单/);
+    assert.equal(
+      JSON.stringify(f.source.revision(first, original[page.id])),
+      revisionBefore,
+    );
     await f.workflow.beginIteration(first, false);
     const copies = f.source.state(first).candidates;
     assert.notEqual(copies[page.id], original[page.id]);
@@ -214,4 +241,41 @@ test("exported wrapper scripts remain valid with multiline and HTML note text", 
   );
   for (const script of html.matchAll(/<script>([\s\S]*?)<\/script>/g))
     assert.doesNotThrow(() => new Script(script[1]));
+});
+
+test("deleted page tasks stay removed and do not block freezing or reappear through restore", async () => {
+  const f = fixture();
+  try {
+    const id = f.projects.createRelease(f.project.id, "Delete").id;
+    await f.workflow.import(id, f.input);
+    await seed(f, id);
+    const before = f.source.state(id);
+    const removed = before.snapshot!.pages[0];
+    const revision = f.source.revision(id, before.candidates[removed.id]);
+    f.source.deletePage(id, removed.id);
+    assert.equal(f.source.state(id).snapshot!.pages.length, 1);
+    assert.equal(f.source.state(id).candidates[removed.id], undefined);
+    assert.throws(
+      () => f.source.restore(id, before.candidates[removed.id]),
+      /已删除/,
+    );
+    await assert.rejects(f.source.seed(id, revision), /已删除/);
+    const reopened = new SourceProjectService(
+      f.projects,
+      f.versions,
+      {} as any,
+    );
+    assert.equal(reopened.state(id).snapshot!.pages.length, 1);
+    await f.workflow.freeze(id);
+    assert.equal(
+      Object.keys(f.workflow.state(id).baseline!.candidates).length,
+      1,
+    );
+    assert.throws(
+      () => f.source.deletePage(id, f.source.state(id).snapshot!.pages[0].id),
+      /不允许/,
+    );
+  } finally {
+    f.close();
+  }
 });

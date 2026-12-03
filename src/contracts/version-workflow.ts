@@ -16,6 +16,7 @@ export interface RequirementNote {
 }
 export interface VersionWorkflowState {
   phase: WorkflowPhase;
+  navigation?: import("./navigation.js").VersionNavigation;
   baseline?: {
     snapshotId: string;
     candidates: Record<string, string>;
@@ -45,6 +46,14 @@ export interface VersionWorkflowState {
 }
 export interface VersionWorkflowBridge {
   state(id: string): Promise<VersionWorkflowState>;
+  collectNavigation(id: string): Promise<void>;
+  mapNavigation(
+    id: string,
+    itemId: string,
+    pageId: string | null,
+  ): Promise<void>;
+  confirmNavigation(id: string): Promise<void>;
+  previewNavigation(id: string): Promise<{ versionId: string; path: string }>;
   references(
     id: string,
   ): Promise<{ id: string; name: string; pages: number }[]>;

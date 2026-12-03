@@ -1473,6 +1473,7 @@ dialog::backdrop {
 }
 .source-page {
   display: flex;
+  flex-direction: column;
   justify-content: space-between;
   gap: 8px;
   padding: 12px 0;
@@ -2027,4 +2028,65 @@ dialog::backdrop {
   font-size: 11px;
   line-height: 1.6;
   color: #84877c;
+}
+
+.page-task-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+}
+.page-task-actions button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+button.text-delete,
+button.talk-trigger {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button.text-delete {
+  color: #ba3737;
+  margin-left: auto;
+}
+button.talk-trigger {
+  color: #2868ab;
+  white-space: nowrap;
+}
+button.text-delete:hover,
+button.talk-trigger:hover {
+  background: transparent;
+  opacity: 0.8;
+}
+
+button.talk-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.navigation-panel {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+  padding-top: 10px;
+}
+.navigation-items {
+  max-height: 340px;
+  overflow: auto;
+}
+.navigation-items article {
+  display: grid;
+  gap: 6px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.navigation-items small {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.navigation-items select {
+  max-width: 100%;
 }

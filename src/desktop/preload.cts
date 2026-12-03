@@ -14,6 +14,19 @@ contextBridge.exposeInMainWorld(
       },
     },
     versionWorkflow: {
+      collectNavigation: (id: string) =>
+        ipcRenderer.invoke("version-workflow:navigation-collect", id),
+      mapNavigation: (id: string, itemId: string, pageId: string | null) =>
+        ipcRenderer.invoke(
+          "version-workflow:navigation-map",
+          id,
+          itemId,
+          pageId,
+        ),
+      confirmNavigation: (id: string) =>
+        ipcRenderer.invoke("version-workflow:navigation-confirm", id),
+      previewNavigation: (id: string) =>
+        ipcRenderer.invoke("version-workflow:navigation-preview", id),
       compare: (id: string, pageId: string) =>
         ipcRenderer.invoke("version-workflow:compare", id, pageId),
       state: (id: string) => ipcRenderer.invoke("version-workflow:state", id),
@@ -41,6 +54,8 @@ contextBridge.exposeInMainWorld(
       export: (id: string) => ipcRenderer.invoke("version-workflow:export", id),
     },
     sourceProject: {
+      deletePage: (id: string, pageId: string) =>
+        ipcRenderer.invoke("source-project:delete-page", id, pageId),
       validate: (id: string, versionId: string) =>
         ipcRenderer.invoke("source-project:validate", id, versionId),
       state: (id: string) => ipcRenderer.invoke("source-project:state", id),
