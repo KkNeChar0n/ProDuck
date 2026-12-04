@@ -113,6 +113,90 @@ test("self repair produces validated candidate while original source remains int
     f.close();
   }
 });
+test("initial generation can add offline interaction and scoped feedback before validation", async () => {
+  const f = fixture();
+  try {
+    (f.source as any).ask = async (
+      _id: string,
+      _state: any,
+      prompt: string,
+    ) => {
+      assert.match(prompt, /未勾选时显示该业务实际的校验错误/);
+      return JSON.stringify({
+        responses: [],
+        patches: [
+          {
+            path: "src/views/Items.vue",
+            before: "BUG_TEXT",
+            after: "FIXED_TEXT",
+          },
+        ],
+      });
+    };
+    const page = f.source.state(f.id).snapshot!.pages[0];
+    const result = await f.source.generate(f.id, page.id);
+    assert.equal(result.task?.state, "succeeded");
+    const revision = f.source.revision(f.id, result.candidates[page.id]);
+    assert.equal(revision.selfValidation?.repairs, 0);
+    assert.match(revision.overrides[page.file], /FIXED_TEXT/);
+    assert.deepEqual(revision.mocks, { responses: [] });
+    assert.match(readFileSync(join(f.input, page.file), "utf8"), /BUG_TEXT/);
+  } finally {
+    f.close();
+  }
+});
+test("remaking a page keeps the current mock setup and source edits without a model round trip", async () => {
+  const f = fixture();
+  const mocks = {
+    responses: [{ url: "/check", method: "post", data: { matched: false } }],
+    session: { "preview.scenario": "1" },
+  };
+  try {
+    let calls = 0;
+    (f.source as any).ask = async () => {
+      calls++;
+      assert.equal(calls, 1);
+      return JSON.stringify({
+        ...mocks,
+        patches: [
+          {
+            path: "src/views/Items.vue",
+            before: "BUG_TEXT",
+            after:
+              'FIXED_TEXT</h1><label><input type="checkbox">模拟验证通过</label><h1>',
+          },
+        ],
+      });
+    };
+    const page = f.source.state(f.id).snapshot!.pages[0];
+    const first = await f.source.generate(f.id, page.id);
+    const firstId = first.candidates[page.id];
+    const firstRevision = f.source.revision(f.id, firstId);
+    const second = await f.source.generate(f.id, page.id);
+    const secondId = second.candidates[page.id];
+    assert.equal(second.task?.state, "succeeded");
+    assert.notEqual(secondId, firstId);
+    assert.equal(
+      f.versions.list(f.id).find((v) => v.id === secondId)?.baselineId,
+      firstId,
+    );
+    const secondRevision = f.source.revision(f.id, secondId);
+    assert.deepEqual(secondRevision.mocks, mocks);
+    assert.deepEqual(secondRevision.overrides, firstRevision.overrides);
+    assert.match(secondRevision.overrides[page.file], /模拟验证通过/);
+    assert.equal(calls, 1);
+
+    f.stubborn();
+    const failed = await f.source.generate(f.id, page.id);
+    assert.equal(failed.task?.state, "failed");
+    assert.match(failed.task?.message ?? "", /已保留当前原型/);
+    assert.equal(failed.candidates[page.id], secondId);
+    assert.equal(f.versions.list(f.id).length, 2);
+    assert.equal(calls, 1);
+  } finally {
+    f.close();
+  }
+});
 test("two unsuccessful repairs preserve failed evidence and block approval", async () => {
   const f = fixture();
   try {

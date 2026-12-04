@@ -31,6 +31,8 @@ import {
 } from "./compiler.js";
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
+const offlineInteractionRules =
+  "复用源码的布局和组件，原型要能走完用户操作。先保留必填、格式、权限和状态校验，再在外部依赖边界提供具体且确定的本地结果。普通读取、保存和刷新共用相符的示例状态；云资源连接、DNS/CA 验证、短信、支付等关键外部动作，按需在对应表单或弹窗提供原型专用的“模拟验证通过”或结果选择。未勾选时显示该业务实际的校验错误和修正路径（如核对凭据、确认 TXT 生效），保留输入供重试；不要把“请勾选模拟通过”、接口异常、空占位页当作业务反馈。勾选后经原有校验进入实际下一步，用虚构数据填足列表、后续选择和结果反馈。控件只影响对应外部结果，不跳过前置校验。校验通过后触发状态变化；原型全程隔离外部网络，不使用真实凭据。";
 interface State extends SourceProjectState {
   snapshot: SourceSnapshot | null;
 }
@@ -384,6 +386,38 @@ export class SourceProjectService {
             !this.versions.list(id).find((v) => v.id === versionId)?.approved
           )
             throw new Error("请先通过上一页最新原型，再制作下一页");
+        const baselineId = state.candidates[pageId];
+        if (baselineId) {
+          const revision = this.revision(id, baselineId);
+          if (
+            revision.snapshot.id !== snapshot.id ||
+            revision.pageId !== pageId
+          )
+            throw new Error("当前原型与导入页面不匹配");
+          state.task!.baselineId = baselineId;
+          const checked = await this.checked(
+            id,
+            state,
+            { ...revision, snapshot },
+            signal,
+            0,
+          );
+          signal.throwIfAborted();
+          const report = checked.revision.selfValidation;
+          if (report?.status === "failed")
+            throw new Error(
+              `重制自检未通过，已保留当前原型：${report.errors.join("；")}`,
+            );
+          this.create(
+            id,
+            state,
+            checked.revision,
+            checked.html,
+            baselineId,
+            "沿用当前原型的模拟数据与交互重新编译",
+          );
+          return;
+        }
         const root = snapshotDirectory(
           this.projects.context(id).workspace,
           snapshot,
@@ -405,23 +439,26 @@ export class SourceProjectService {
         const text = await this.ask(
           id,
           state,
-          `为以下 Vue 页面提供隔离的本地模拟数据。只返回 JSON {"responses":[{"url":"源码实际请求路径","method":"get","data":实际返回内容}],"session":{"键":"字符串值"},"local":{}}。使用源码中实际消费的返回形状和字段，列表至少3条示例；覆盖公共布局的用户信息、菜单、页面初始请求及新建编辑保存请求；所有接口使用成功路径的本地模拟结果；覆盖页面内部下一步、提交、验证码发送等交互，不得依赖真实短信或后台；保留前端必填、格式和业务校验。不得提供真实 token、不得调用外部接口。动态菜单如需 sessionStorage，请按源码读取的格式填写。不要改写页面 HTML。\n当前页面 ${page.file} ${page.route}\n产品理解：${state.memory.slice(0, 3500)}\n${this.context(id, snapshot, paths)}`,
+          `为以下 Vue 页面提供隔离的本地交互原型。只返回 JSON {"responses":[{"url":"源码实际请求路径","method":"get","data":实际返回内容}],"session":{"键":"字符串值"},"local":{},"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}]}。静态数据足够时省略 patches；需要场景开关、状态联动或可重试反馈时才对已提供文件做小补丁。消费字段、列表和业务状态与源码形状一致；覆盖公共布局、页面初始请求和用户操作后继续所需的数据。动态菜单如需 sessionStorage，请按源码读取的格式填写。\n${offlineInteractionRules}\n当前页面 ${page.file} ${page.route}\n产品理解：${state.memory.slice(0, 3500)}\n${this.context(id, snapshot, paths)}`,
           signal,
         );
-        const mocks = this.validateMocks(this.json(text));
+        const { patches, ...mockInput } = this.json(text);
+        const revision: Revision = {
+          snapshot,
+          pageId,
+          mocks: this.validateMocks(mockInput),
+          overrides: {},
+          elements: initial.elements,
+          files: initial.files,
+        };
         state.task!.message = "正在编译原组件与样式";
         this.save(id, state);
         const checked = await this.checked(
           id,
           state,
-          {
-            snapshot,
-            pageId,
-            mocks,
-            overrides: {},
-            elements: initial.elements,
-            files: initial.files,
-          },
+          patches === undefined
+            ? revision
+            : this.patches(id, revision, { patches }),
           signal,
         );
         signal.throwIfAborted();
@@ -457,7 +494,7 @@ export class SourceProjectService {
   }
   private patches(id: string, revision: Revision, parsed: any): Revision {
     if (!Array.isArray(parsed.patches) || parsed.patches.length > 40)
-      throw new Error("无效自检修复补丁");
+      throw new Error("无效原型交互补丁");
     const root = snapshotDirectory(
         this.projects.context(id).workspace,
         revision.snapshot,
@@ -465,17 +502,18 @@ export class SourceProjectService {
       overrides = { ...revision.overrides };
     for (const patch of parsed.patches) {
       if (
+        !patch ||
         !revision.files.includes(patch.path) ||
         typeof patch.before !== "string" ||
         !patch.before ||
         typeof patch.after !== "string"
       )
-        throw new Error("自检修复补丁越界或格式不正确");
+        throw new Error("原型交互补丁越界或格式不正确");
       const old =
         overrides[patch.path] ??
         readFileSync(projectPath(root, patch.path), "utf8");
       if (old.split(patch.before).length !== 2)
-        throw new Error("自检补丁无法唯一匹配：" + patch.path);
+        throw new Error("原型交互补丁无法唯一匹配：" + patch.path);
       overrides[patch.path] = old.replace(patch.before, () => patch.after);
     }
     return {
@@ -489,15 +527,16 @@ export class SourceProjectService {
     state: State,
     input: Revision,
     signal: AbortSignal,
+    maxRepairs = 2,
   ) {
     let revision = { ...input };
     const history: { attempt: number; errors: string[] }[] = [];
     let lastHtml = "";
     let lastCompiled = revision;
-    for (let attempt = 0; attempt <= 2; attempt++) {
+    for (let attempt = 0; attempt <= maxRepairs; attempt++) {
       signal.throwIfAborted();
       state.task!.message = attempt
-        ? `自动修复后重新自检 ${attempt}/2`
+        ? `自动修复后重新自检 ${attempt}/${maxRepairs}`
         : "正在自检：加载页面、填写字段与基础操作";
       this.save(id, state);
       try {
@@ -542,14 +581,14 @@ export class SourceProjectService {
         };
       }
       history.push({ attempt, errors: [...revision.selfValidation!.errors] });
-      if (attempt === 2) break;
-      state.task!.message = `自检发现问题，正在自动修复 ${attempt + 1}/2：${revision.selfValidation!.errors[0]}`;
+      if (attempt === maxRepairs) break;
+      state.task!.message = `自检发现问题，正在自动修复 ${attempt + 1}/${maxRepairs}：${revision.selfValidation!.errors[0]}`;
       this.save(id, state);
       try {
         const text = await this.ask(
           id,
           state,
-          `PRODUCK_SELF_REPAIR\n修复离线原型的运行或交互错误。仅返回 JSON {"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}],"mocks":可选完整模拟数据}。只允许已提供源码。不得删除业务页面主体或关闭错误检测来通过检查；保留必填、格式和业务校验；保留认证等前置流程、入口和状态判断，确保本地模拟认证完成后可以进入实际业务页面；不得隐藏认证控件、仅删除触发函数或用说明文字替代编辑器。修复真实根因与模拟响应形状。不访问真实后端。\n错误：${JSON.stringify(revision.selfValidation)}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 12000)}\n${this.context(id, revision.snapshot, [revision.snapshot.pages.find((p) => p.id === revision.pageId)!.file, ...revision.files], revision.overrides)}`,
+          `PRODUCK_SELF_REPAIR\n修复离线原型的运行或交互错误。仅返回 JSON {"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}],"mocks":可选完整模拟数据}。只允许已提供源码。不得删除业务页面主体或关闭错误检测来通过检查；保留认证等前置流程、入口和状态判断。\n${offlineInteractionRules}\n错误：${JSON.stringify(revision.selfValidation)}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 12000)}\n${this.context(id, revision.snapshot, [revision.snapshot.pages.find((p) => p.id === revision.pageId)!.file, ...revision.files], revision.overrides)}`,
           signal,
         );
         revision = this.patches(id, revision, this.json(text));
@@ -798,7 +837,7 @@ export class SourceProjectService {
         const text = await this.ask(
           id,
           state,
-          `对源码副本做最小修改。只返回 JSON {"patches":[{"path":"相对路径","before":"精确原文且唯一","after":"替换内容"}],"mocks":可选完整模拟数据对象（responses/session/local）}。不得修改未提供的文件；before 必须精确匹配，禁止重写编译包。保留原交互与样式。元素 ID 由宿主注入，原文件没有该属性；根据标签、文件和用户描述定位。\n要求：${prompt}\n元素要求：${JSON.stringify(bound)}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 4000)}\n${this.context(id, revision.snapshot, paths, revision.overrides)}`,
+          `对源码副本做最小修改。只返回 JSON {"patches":[{"path":"相对路径","before":"精确原文且唯一","after":"替换内容"}],"mocks":可选完整模拟数据对象（responses/session/local）}。不得修改未提供的文件；before 必须精确匹配，禁止重写编译包。元素 ID 由宿主注入，原文件没有该属性；根据标签、文件和用户描述定位。\n${offlineInteractionRules}\n要求：${prompt}\n元素要求：${JSON.stringify(bound)}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 4000)}\n${this.context(id, revision.snapshot, paths, revision.overrides)}`,
           signal,
         );
         const parsed = this.json(text);

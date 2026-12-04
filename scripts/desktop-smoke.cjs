@@ -274,7 +274,7 @@ async function wait(check, label = "condition") {
   await invoke("sourceProject.approveMemory", id, result.memory);
   result = await invoke("sourceProject.generate", id, pageId);
   assert.equal(result.task.state, "succeeded", result.task.message);
-  const version = result.candidates[pageId];
+  let version = result.candidates[pageId];
   const { SourceProjectService } = await import(
     join(applicationRoot, "dist/source-project/service.js")
   );
@@ -337,6 +337,36 @@ async function wait(check, label = "condition") {
         "document.body.innerText.includes('示例客户')",
       ),
     "mock list",
+  );
+  const beforeRemake = version,
+    beforeRemakeRequests = requestCount;
+  await wc.executeJavaScript(
+    "Array.from(document.querySelectorAll('.source-page button')).find(b=>b.textContent.trim()==='重制').click()",
+  );
+  await wait(async () => {
+    const state = await invoke("sourceProject.state", id);
+    return (
+      state.task.state === "succeeded" &&
+      state.candidates[pageId] !== beforeRemake
+    );
+  }, "remaking from the saved page");
+  version = (await invoke("sourceProject.state", id)).candidates[pageId];
+  assert.equal(
+    (await invoke("workbench.versions", id)).find((v) => v.id === version)
+      .baselineId,
+    beforeRemake,
+  );
+  assert.equal(
+    requestCount,
+    beforeRemakeRequests,
+    "remake uses the current saved mocks without a model call",
+  );
+  await wait(
+    () =>
+      preview()?.executeJavaScript(
+        "document.body.innerText.includes('示例客户')",
+      ),
+    "mock list after remaking",
   );
   assert(
     await preview().executeJavaScript(
