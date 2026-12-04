@@ -35,6 +35,30 @@ export function Documents({ projectId }: { projectId: string }) {
       void desktop().documents.cancel(projectId);
     };
   }, [projectId]);
+  useEffect(() => {
+    let active = true;
+    let newest: string | undefined;
+    const refresh = async () => {
+      try {
+        const next = await desktop().documents.list(projectId);
+        if (!active) return;
+        if (newest !== undefined && next[0]?.id && next[0].id !== newest) {
+          setCurrent(next[0].id);
+          setNotice("草稿已生成，请审阅正文及截图。");
+        }
+        newest = next[0]?.id ?? "";
+        setDrafts(next);
+      } catch (e) {
+        if (active) setError(errorText(e));
+      }
+    };
+    void refresh();
+    const timer = setInterval(() => void refresh(), 1500);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [projectId]);
   const [images, setImages] = useState<{ label: string; dataUrl: string }[]>(
     [],
   );
@@ -158,7 +182,9 @@ export function Documents({ projectId }: { projectId: string }) {
             setCurrent(d.id);
             setNotice("草稿已保存在工作空间，请审阅正文及截图。");
           } catch (e) {
-            setError(errorText(e));
+            if (errorText(e).includes("等待你回答澄清问题"))
+              setNotice("任务已暂停，请在右侧回答澄清问题。");
+            else setError(errorText(e));
           } finally {
             setBusy(false);
           }

@@ -53,7 +53,9 @@ export function AgentTasks({ projectId }: { projectId: string }) {
       off();
     };
   }, [projectId]);
-  const busy = runs.some((r) => ["running", "waiting-user"].includes(r.state));
+  const busy = runs.some((r) =>
+    ["running", "waiting-user", "waiting-input"].includes(r.state),
+  );
   async function perform(fn: () => Promise<unknown>) {
     setError("");
     try {
@@ -140,6 +142,7 @@ export function AgentTasks({ projectId }: { projectId: string }) {
                 {
                   {
                     "waiting-user": "等待批准",
+                    "waiting-input": "等待回答",
                     running: "执行中",
                     succeeded: "已完成",
                     failed: "失败",
@@ -222,7 +225,7 @@ export function AgentTasks({ projectId }: { projectId: string }) {
               </li>
             ))}
           </ol>
-          {["running", "waiting-user"].includes(run.state) ? (
+          {["running", "waiting-user", "waiting-input"].includes(run.state) ? (
             <button
               onClick={() =>
                 void perform(() => desktop().agent.cancel(projectId))

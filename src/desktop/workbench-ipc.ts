@@ -1,3 +1,5 @@
+import { ClarificationService } from "../clarification/service.js";
+import { registerClarificationIpc } from "./clarification-ipc.js";
 import { validatePrototype } from "./prototype-validator.js";
 import { dataModel } from "../source-project/data-fill.js";
 import { VersionWorkflow } from "../source-project/version-workflow.js";
@@ -49,11 +51,13 @@ export function registerWorkbenchIpc(
   const preview = new PrototypeSurface(getWindow),
     versions = new PrototypeRepository(db, projects),
     generator = new PrototypeGenerator(db, projects, models, versions);
+  const clarifications = new ClarificationService(projects, models);
   const sourceProject = new SourceProjectService(
     projects,
     versions,
     models,
     validatePrototype,
+    clarifications,
   );
   const versionWorkflow = new VersionWorkflow(
     projects,
@@ -212,7 +216,12 @@ export function registerWorkbenchIpc(
     trusted(e, id);
     return sourceProject.retry(id);
   });
-  const documents = new DocumentWorkflow(projects, versions, models);
+  const documents = new DocumentWorkflow(
+    projects,
+    versions,
+    models,
+    clarifications,
+  );
   workflowHandle("suggest-notes", async (id, draftId) => {
     const w = versionWorkflow.state(id),
       s = sourceProject.state(id),
@@ -291,8 +300,49 @@ export function registerWorkbenchIpc(
       if (win && !win.isDestroyed()) win.webContents.send("agent:event", run);
     },
     skills,
+    clarifications,
   );
   registerAgentIpc(agent, getWindow);
+  registerClarificationIpc(
+    clarifications,
+    getWindow,
+    async (record) => {
+      const id = record.releaseId,
+        op = record.operation;
+      if (op.kind === "source") {
+        if (
+          sourceProject.state(id).snapshot?.id !== op.snapshotId ||
+          sourceProject.fingerprint(id) !== op.fingerprint
+        )
+          throw new Error(
+            "页面或产品理解已变化，旧问题不能直接恢复；请取消旧问询并重新提交要求。",
+          );
+        if (op.action === "understand") return sourceProject.understand(id);
+        if (op.action === "generate")
+          return sourceProject.generate(id, op.pageId!);
+        if (op.action === "validate")
+          return sourceProject.validate(id, op.baselineId!);
+        return sourceProject.edit(
+          id,
+          op.baselineId!,
+          op.prompt!,
+          op.batch,
+          op.previewState,
+        );
+      }
+      if (op.kind === "document")
+        return documents.generate(id, op.versionId, op.stateIds, op.goal);
+      return agent.resume(id, op.runId);
+    },
+    (record) => {
+      if (record.operation.kind === "source")
+        sourceProject.cancel(record.releaseId);
+      if (record.operation.kind === "agent") {
+        agent.cancel(record.releaseId);
+        sourceProject.cancel(record.releaseId);
+      }
+    },
+  );
   if (platforms) {
     const reviews = new PublicationReviews(
       projects,

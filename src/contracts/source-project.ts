@@ -21,12 +21,13 @@ export interface SourceProjectState {
   memory: string;
   approvedMemoryHash?: string;
   task?: {
-    state: "running" | "failed" | "cancelled" | "succeeded";
+    state: "running" | "waiting-input" | "failed" | "cancelled" | "succeeded";
     action: "understand" | "generate" | "edit" | "validate";
     pageId?: string;
     baselineId?: string;
     prompt?: string;
     batch?: import("./workbench.js").ElementPromptBatch;
+    previewState?: import("./workbench.js").PreviewState;
     message: string;
     characters: number;
     startedAt: string;

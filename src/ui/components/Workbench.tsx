@@ -747,9 +747,11 @@ export function Workbench({
                       ? "原型运行异常"
                       : "原型已生成，待体验审核"
                     : "任务完成"
-                  : state.task.state === "cancelled"
-                    ? "已停止"
-                    : "未完成"}
+                  : state.task.state === "waiting-input"
+                    ? "等待你的回答"
+                    : state.task.state === "cancelled"
+                      ? "已停止"
+                      : "未完成"}
             </strong>
             <p>
               {["draw", "iterate"].includes(step) &&

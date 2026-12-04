@@ -1,3 +1,4 @@
+import { ClarificationPanel } from "./ClarificationPanel";
 import { TalkDialog } from "./TalkDialog";
 import { ModelWorkPanel } from "./ModelWorkPanel";
 import type { ElementSelection } from "../../contracts/workbench";
@@ -130,11 +131,17 @@ export function AgentPanel({
       setPrompt("");
       setTargets([]);
     } catch (error) {
-      setError(errorText(error));
+      const waiting = errorText(error).includes("等待你回答澄清问题");
+      setError(waiting ? "" : errorText(error));
       setMessages((items) =>
         items.map((m) =>
           m.id === requestId && !m.text
-            ? { ...m, text: "此次请求未完成。" }
+            ? {
+                ...m,
+                text: waiting
+                  ? "任务已暂停，请回答上方的需求澄清问题。"
+                  : "此次请求未完成。",
+              }
             : m,
         ),
       );
@@ -162,6 +169,7 @@ export function AgentPanel({
         )}
       </header>
       <div className="messages" aria-live="polite">
+        {project && <ClarificationPanel key={project.id} id={project.id} />}
         <div id="workbench-controls" />
         {workflowStep !== "sources" && workflowStep !== "data" && project && (
           <details className="work-records" key={workflowStep}>

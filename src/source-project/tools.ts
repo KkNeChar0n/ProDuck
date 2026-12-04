@@ -1,3 +1,4 @@
+import { NeedsInputError } from "../clarification/service.js";
 import type { AgentTool, ToolContext } from "../agent/tools.js";
 import type { SourceProjectService } from "./service.js";
 export function sourceProjectTools(service: SourceProjectService): AgentTool[] {
@@ -43,6 +44,8 @@ export function sourceProjectTools(service: SourceProjectService): AgentTool[] {
       run: (c, a) =>
         run(c, async () => {
           const s = await service.generate(c.projectId, a.pageId);
+          if (s.task?.state === "waiting-input") throw new NeedsInputError();
+          if (s.task?.state === "failed") throw new Error(s.task.message);
           return { task: s.task, versionId: s.candidates[a.pageId] };
         }),
     },

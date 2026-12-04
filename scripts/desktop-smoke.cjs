@@ -45,7 +45,8 @@ dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [root] });
 let server,
   held = false,
   fail = false,
-  requestCount = 0;
+  requestCount = 0,
+  clarificationRounds = 2;
 const mocks = {
   responses: [
     {
@@ -87,21 +88,42 @@ async function wait(check, label = "condition") {
       }
       const data = JSON.parse(body),
         prompt = data.messages?.[0]?.content ?? "";
-      let content = prompt.startsWith("根据以下只读源码")
-        ? "# 产品理解\n管理客户名单。客户模块支持列表、新建和保存；后端业务规则待确认。"
-        : prompt.startsWith("对源码副本")
-          ? JSON.stringify({
-              patches: [
-                {
-                  path: "src/views/Customers.vue",
-                  before: "新建客户",
-                  after: "新增客户",
-                },
-              ],
-            })
-          : prompt.includes("PRD 草稿")
-            ? "# 客户管理 PRD\n## 目标\n管理客户名单。\n## 验收\n新增后显示模拟结果。"
-            : JSON.stringify(mocks);
+      let content = prompt.startsWith("PRODUCK_CLARIFY_CHECK")
+        ? JSON.stringify({
+            status: "ready",
+            understanding: "按已审核源码完成离线演示并保留前端校验",
+            unresolved: [],
+          })
+        : prompt.startsWith("根据以下只读源码")
+          ? "# 产品理解\n管理客户名单。客户模块支持列表、新建和保存；后端业务规则待确认。"
+          : prompt.startsWith("对源码副本")
+            ? JSON.stringify({
+                patches: [
+                  {
+                    path: "src/views/Customers.vue",
+                    before: "新建客户",
+                    after: "新增客户",
+                  },
+                ],
+              })
+            : prompt.includes("PRD 草稿")
+              ? "# 客户管理 PRD\n## 目标\n管理客户名单。\n## 验收\n新增后显示模拟结果。"
+              : JSON.stringify(mocks);
+      if (
+        prompt.startsWith("PRODUCK_CLARIFY_CHECK") &&
+        clarificationRounds > 0
+      ) {
+        content = JSON.stringify({
+          status: "needs_input",
+          question:
+            clarificationRounds === 2
+              ? "本次理解哪些页面？"
+              : "需要保留哪些校验？",
+          reason: "fixture ambiguity",
+          options: ["当前导入页面", "仅客户页面"],
+        });
+        clarificationRounds--;
+      }
       if (prompt.startsWith("PRODUCK_NAVIGATION")) {
         const pages = JSON.parse(
           prompt.split("页面：")[1].split("\n观察证据：")[0],
@@ -270,7 +292,40 @@ async function wait(check, label = "condition") {
     "existing projects get descriptions",
   );
   let result = await invoke("sourceProject.understand", id);
-  assert.equal(result.task.state, "succeeded");
+  assert.equal(result.task.state, "waiting-input");
+  assert.deepEqual(result.candidates, {});
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "!!document.querySelector('.clarification-card input[type=radio]')",
+      ),
+    "clarification choices visible",
+  );
+  await wc.executeJavaScript(
+    "document.querySelector('.clarification-card input[type=radio]').click(); document.querySelector('.clarification-card form').requestSubmit()",
+  );
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "document.querySelector('.clarification-card')?.innerText.includes('需要保留哪些校验')",
+      ),
+    "follow-up question visible",
+  );
+  await wc.executeJavaScript(
+    `(() => { const t=document.querySelector('[aria-label="我的真实想法"]'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'保留全部前端校验，允许离线模拟'); t.dispatchEvent(new Event('input',{bubbles:true})); })()`,
+  );
+  await wc.executeJavaScript(
+    "document.querySelector('.clarification-card form').requestSubmit()",
+  );
+  await wait(
+    async () =>
+      (await invoke("sourceProject.state", id)).task.state === "succeeded",
+    "answer resumes understanding",
+  );
+  result = await invoke("sourceProject.state", id);
+  const clarificationHistory = await invoke("clarifications.list", id);
+  assert.equal(clarificationHistory[0].history.length, 2);
+  assert.equal(clarificationHistory[0].status, "complete");
   await invoke("sourceProject.approveMemory", id, result.memory);
   result = await invoke("sourceProject.generate", id, pageId);
   assert.equal(result.task.state, "succeeded", result.task.message);

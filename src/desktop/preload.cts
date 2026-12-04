@@ -2,6 +2,26 @@ import { contextBridge, ipcRenderer } from "electron";
 contextBridge.exposeInMainWorld(
   "produck",
   Object.freeze({
+    clarifications: {
+      list: (id: string) => ipcRenderer.invoke("clarifications:list", id),
+      answer: (
+        id: string,
+        recordId: string,
+        questionId: string,
+        answer: unknown,
+      ) =>
+        ipcRenderer.invoke(
+          "clarifications:answer",
+          id,
+          recordId,
+          questionId,
+          answer,
+        ),
+      retry: (id: string, recordId: string) =>
+        ipcRenderer.invoke("clarifications:retry", id, recordId),
+      cancel: (id: string, recordId: string) =>
+        ipcRenderer.invoke("clarifications:cancel", id, recordId),
+    },
     talk: {
       history: (id: string) => ipcRenderer.invoke("talk:history", id),
       send: (id: string, text: string, context: unknown) =>

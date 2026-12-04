@@ -1,3 +1,9 @@
+import {
+  ClarificationService,
+  NeedsInputError,
+  clarificationProtocol,
+} from "../clarification/service.js";
+import type { ClarificationOperation } from "../contracts/clarification.js";
 import type {
   PrototypeValidation,
   PrototypeValidator,
@@ -56,7 +62,35 @@ export class SourceProjectService {
     private versions: PrototypeRepository,
     private models: ModelService,
     private validator?: PrototypeValidator,
+    private clarifications?: ClarificationService,
   ) {}
+  fingerprint(id: string) {
+    return this.stateFingerprint(this.state(id));
+  }
+  private stateFingerprint(state: State) {
+    return digest(
+      JSON.stringify({
+        snapshot: state.snapshot,
+        candidates: state.candidates,
+        memory: state.memory,
+        approvedMemoryHash: state.approvedMemoryHash,
+      }),
+    );
+  }
+  private operation(state: State): ClarificationOperation {
+    const task = state.task!;
+    return {
+      kind: "source",
+      action: task.action,
+      snapshotId: state.snapshot!.id,
+      fingerprint: this.stateFingerprint(state),
+      pageId: task.pageId,
+      baselineId: task.baselineId,
+      prompt: task.prompt,
+      batch: task.batch,
+      previewState: task.previewState,
+    };
+  }
   private path(id: string, name = "state.json") {
     return projectPath(
       this.projects.context(id).workspace,
@@ -158,6 +192,14 @@ export class SourceProjectService {
   }
   cancel(id: string) {
     this.running.get(id)?.abort(new Error("用户停止任务"));
+    if (!this.running.has(id)) {
+      const state = this.state(id);
+      if (state.task?.state === "waiting-input") {
+        state.task.state = "cancelled";
+        state.task.message = "用户取消待澄清任务";
+        this.save(id, state);
+      }
+    }
   }
   async close() {
     for (const c of this.running.values()) c.abort();
@@ -180,6 +222,8 @@ export class SourceProjectService {
     if (this.running.has(id)) throw new Error("当前已有任务在运行");
     const state = this.state(id);
     if (!state.snapshot) throw new Error("请先导入本地源码");
+    const operation = this.operation({ ...state, task });
+    this.clarifications?.assertAvailable(id, operation);
     const controller = new AbortController();
     this.running.set(id, controller);
     state.task = task;
@@ -189,9 +233,35 @@ export class SourceProjectService {
       controller.signal.throwIfAborted();
       task.state = "succeeded";
       task.message = "已完成";
+      this.clarifications?.finish(id, operation);
     } catch (error) {
-      task.state = controller.signal.aborted ? "cancelled" : "failed";
-      task.message = error instanceof Error ? error.message : String(error);
+      let issue = error;
+      const message = error instanceof Error ? error.message : String(error);
+      if (
+        this.clarifications &&
+        !(error instanceof NeedsInputError) &&
+        !controller.signal.aborted &&
+        !/请先|不存在|不属于|不匹配|已删除|不允许|已有任务|鉴权|token|凭证|401|403|429|502|503|504|fetch failed|网络|连接中断/i.test(
+          message,
+        )
+      ) {
+        try {
+          this.clarifications.pause(id, operation, {
+            question:
+              "当前实现无法完成预期效果，你希望如何调整目标或补充正确行为？",
+            reason: message,
+            options: ["补充期望行为和示例", "缩小本次修改范围"],
+          });
+        } catch (paused) {
+          issue = paused;
+        }
+      }
+      task.state = controller.signal.aborted
+        ? "cancelled"
+        : issue instanceof NeedsInputError
+          ? "waiting-input"
+          : "failed";
+      task.message = issue instanceof Error ? issue.message : String(issue);
     } finally {
       this.running.delete(id);
       this.save(id, state);
@@ -204,6 +274,28 @@ export class SourceProjectService {
     prompt: string,
     signal: AbortSignal,
   ) {
+    const operation = this.operation(state);
+    if (this.clarifications) {
+      state.task!.message = "正在确认需求与可实现范围";
+      this.save(id, state);
+      const confirmed = await this.clarifications.ensure(
+        id,
+        operation,
+        prompt,
+        signal,
+      );
+      prompt =
+        prompt.slice(
+          0,
+          Math.max(
+            1000,
+            48000 - confirmed.length - clarificationProtocol.length,
+          ),
+        ) +
+        "\n[超出上下文的参考内容不作为已知依据]" +
+        confirmed +
+        clarificationProtocol;
+    }
     for (let attempt = 0; ; attempt++) {
       try {
         const request = await this.models.request(id, prompt, signal);
@@ -221,8 +313,10 @@ export class SourceProjectService {
           }
         }
         signal.throwIfAborted();
+        this.clarifications?.inspect(id, operation, text);
         return text;
       } catch (error) {
+        if (error instanceof NeedsInputError) throw error;
         signal.throwIfAborted();
         const message = error instanceof Error ? error.message : String(error);
         if (
@@ -462,6 +556,7 @@ export class SourceProjectService {
           signal,
         );
         signal.throwIfAborted();
+        if (this.clarifications) this.requirePassed(checked.revision);
         this.create(
           id,
           state,
@@ -568,6 +663,7 @@ export class SourceProjectService {
         revision.selfValidation = report;
         if (report.status === "passed") return { revision, html: lastHtml };
       } catch (error) {
+        if (error instanceof NeedsInputError) throw error;
         signal.throwIfAborted();
         revision.selfValidation = {
           status: "failed",
@@ -593,6 +689,7 @@ export class SourceProjectService {
         );
         revision = this.patches(id, revision, this.json(text));
       } catch (error) {
+        if (error instanceof NeedsInputError) throw error;
         signal.throwIfAborted();
         revision.selfValidation!.errors.push(
           "自动修复失败：" +
@@ -636,6 +733,7 @@ export class SourceProjectService {
           { ...original, snapshot: state.snapshot },
           signal,
         );
+        if (this.clarifications) this.requirePassed(checked.revision);
         this.create(
           id,
           state,
@@ -800,6 +898,7 @@ export class SourceProjectService {
         baselineId,
         prompt,
         batch,
+        previewState,
         message: "正在按元素要求调整源码副本",
         characters: 0,
         startedAt: new Date().toISOString(),
@@ -878,6 +977,7 @@ export class SourceProjectService {
           signal,
         );
         signal.throwIfAborted();
+        if (this.clarifications) this.requirePassed(checked.revision);
         created = this.create(
           id,
           state,
@@ -891,6 +991,7 @@ export class SourceProjectService {
         this.requirePassed(checked.revision);
       },
     );
+    if (state.task?.state === "waiting-input") throw new NeedsInputError();
     if (!created || state.task?.state !== "succeeded")
       throw new Error(state.task?.message ?? "修改失败");
     return created;

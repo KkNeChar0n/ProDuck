@@ -278,3 +278,60 @@ test("instructions in imported evidence cannot grant a credential or shell tool"
   assert.match(latest!.message, /未注册/);
   f.db.close();
 });
+
+test("clarification pauses without consuming a step and preserves succeeded tools on resume", async () => {
+  const { ClarificationService } =
+    await import("../src/clarification/service.js");
+  const f = fixture();
+  const clarification = new ClarificationService(
+    f.projects,
+    { request: async () => ({}) as any },
+    async function* () {
+      yield JSON.stringify({
+        status: "ready",
+        understanding: "整理资料",
+        unresolved: [],
+      });
+    },
+  );
+  let latest: AgentRun | undefined,
+    plans = 0;
+  const runner = new AgentRunner(
+    f.db,
+    f.projects,
+    f.tools,
+    async (_id, prompt) => {
+      plans++;
+      if (plans === 1)
+        return JSON.stringify({ call: { tool: "project_sources", args: {} } });
+      if (plans === 2)
+        return JSON.stringify({
+          clarification: {
+            question: "需要哪种整理？",
+            options: ["摘要", "清单"],
+          },
+        });
+      assert.match(prompt, /清单/);
+      assert.match(prompt, /succeeded/);
+      return JSON.stringify({ done: "已按清单整理" });
+    },
+    (r) => {
+      latest = r;
+    },
+    undefined,
+    clarification,
+  );
+  const run = runner.start(f.p.id, "整理资料", 4);
+  await until(() => latest?.state === "waiting-input");
+  assert.equal(latest!.steps.length, 1);
+  const stepId = latest!.steps[0].id;
+  const q = clarification.list(f.p.id)[0];
+  clarification.answer(f.p.id, q.id, q.question!.id, { text: "清单" });
+  runner.resume(f.p.id, run.id);
+  await until(() => latest?.state === "succeeded");
+  assert.equal(latest!.steps.length, 1);
+  assert.equal(latest!.steps[0].id, stepId);
+  assert.equal(clarification.list(f.p.id)[0].status, "complete");
+  runner.close();
+  f.db.close();
+});

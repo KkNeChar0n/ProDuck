@@ -2,7 +2,10 @@ export interface AgentCall {
   tool: string;
   args: Record<string, unknown>;
 }
-export type AgentDecision = { done: string } | { call: AgentCall };
+export type AgentDecision =
+  | { done: string }
+  | { call: AgentCall }
+  | { clarification: { question: string; reason: string; options: string[] } };
 export interface AgentStep {
   id: string;
   call: AgentCall;
@@ -19,6 +22,7 @@ export interface AgentRun {
   state:
     | "running"
     | "waiting-user"
+    | "waiting-input"
     | "succeeded"
     | "failed"
     | "cancelled"
