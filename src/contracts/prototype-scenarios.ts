@@ -1,0 +1,127 @@
+export type ScenarioAction =
+  | "click"
+  | "fill"
+  | "select"
+  | "check"
+  | "expect-visible"
+  | "expect-hidden"
+  | "expect-text"
+  | "expect-value"
+  | "expect-count"
+  | "expect-invalid"
+  | "expect-route";
+export interface ScenarioStep {
+  action: ScenarioAction;
+  selector?: string;
+  value?: string;
+  min?: number;
+  checked?: boolean;
+}
+export interface PrototypeScenario {
+  name: string;
+  purpose: "data" | "validation" | "flow";
+  steps: ScenarioStep[];
+}
+const actions = new Set<ScenarioAction>([
+  "click",
+  "fill",
+  "select",
+  "check",
+  "expect-visible",
+  "expect-hidden",
+  "expect-text",
+  "expect-value",
+  "expect-count",
+  "expect-invalid",
+  "expect-route",
+]);
+export function parseScenarios(value: unknown): PrototypeScenario[] {
+  if (!Array.isArray(value) || !value.length || value.length > 10)
+    throw new Error("请提供 1–10 个完整交互测试场景");
+  const names = new Set<string>();
+  for (const scenario of value) {
+    if (
+      !scenario ||
+      typeof scenario.name !== "string" ||
+      !scenario.name.trim() ||
+      scenario.name.length > 120 ||
+      names.has(scenario.name) ||
+      !["data", "validation", "flow"].includes(scenario.purpose) ||
+      !Array.isArray(scenario.steps) ||
+      !scenario.steps.length ||
+      scenario.steps.length > 24
+    )
+      throw new Error("交互测试场景格式不正确");
+    names.add(scenario.name);
+    for (const s of scenario.steps) {
+      if (!s || !actions.has(s.action))
+        throw new Error("测试只能使用声明式操作，不能执行模型脚本");
+      if (
+        s.action !== "expect-route" &&
+        (typeof s.selector !== "string" ||
+          !s.selector.trim() ||
+          s.selector.length > 500)
+      )
+        throw new Error("测试需要有效的元素选择器");
+      if (
+        [
+          "fill",
+          "select",
+          "expect-text",
+          "expect-value",
+          "expect-route",
+        ].includes(s.action) &&
+        (typeof s.value !== "string" ||
+          s.value.length > 2000 ||
+          (s.action !== "fill" && !s.value.trim()))
+      )
+        throw new Error("测试操作缺少具体示例值或预期结果");
+      if (
+        s.action === "expect-route" &&
+        (!s.value.startsWith("/") || s.value.startsWith("//"))
+      )
+        throw new Error("只允许验证本地页面路由");
+      if (s.action === "check" && typeof s.checked !== "boolean")
+        throw new Error("勾选测试缺少目标状态");
+      if (
+        s.action === "expect-count" &&
+        (!Number.isInteger(s.min) || s.min < 1 || s.min > 1000)
+      )
+        throw new Error("数据数量断言必须至少为 1");
+    }
+    const assertion = scenario.steps.findIndex((s: ScenarioStep) =>
+      s.action.startsWith("expect-"),
+    );
+    if (assertion < 0 || !scenario.steps.at(-1).action.startsWith("expect-"))
+      throw new Error("测试场景必须以实际结果断言结束");
+    if (
+      scenario.purpose === "flow" &&
+      !scenario.steps.some((s: ScenarioStep) => s.action === "click")
+    )
+      throw new Error("主流程场景必须实际点击操作并验证结果");
+    if (
+      scenario.purpose === "data" &&
+      !scenario.steps.some((s: ScenarioStep) =>
+        ["expect-count", "expect-text", "expect-value"].includes(s.action),
+      )
+    )
+      throw new Error("示例数据场景需要验证实际数据内容或数量");
+  }
+  if (!value.some((s) => s.purpose === "data"))
+    throw new Error("缺少示例数据验证场景");
+  return value.map((s) => ({
+    name: s.name,
+    purpose: s.purpose,
+    steps: s.steps.map((step: ScenarioStep) => ({
+      action: step.action,
+      selector: step.selector,
+      value: step.value,
+      min: step.min,
+      checked: step.checked,
+    })),
+  }));
+}
+export const scenarioInstructions = `必须提供 scenarios 数组，每项 {"name":"具体业务场景","purpose":"data|validation|flow","steps":[{"action":"动作","selector":"实际 DOM CSS 选择器","value":"示例值或预期文本","min":数量,"checked":布尔值}]}。
+动作只允许 click/fill/select/check/expect-visible/expect-hidden/expect-text/expect-value/expect-count/expect-invalid/expect-route。expect-text 为包含文本，expect-count 为至少 min 个元素，expect-invalid 为原生表单校验失败，expect-route 的 value 为实际本地路由。禁止脚本、伪选择器、body 存在等敷衍断言。
+每个场景独立从初始页开始；至少一个 data 场景检查真实可见的示例行/选项/字段内容。每个主要操作（新增、编辑、查询、下一步、保存/提交、详情等实际存在的入口）都要有 flow 场景，填写合理数据、执行操作，并断言新记录、值改变、成功提示或正确下一步。flow 必须验证一个初始页尚未满足的结果，不能只检查原本就显示的标题。必填/格式规则用 validation 场景测试错误输入被阻止并显示反馈。跨页使用 expect-route，目标页另行自检。不要为不存在的功能造用例。
+原型默认提供有代表性的虚构示例数据：有列表时至少 3 条可区分记录、覆盖现有主要状态；下拉框有可选项、关联详情一致；新增/编辑成功后本地状态更新，搜索和筛选可观察。不能使用真实隐私数据或把空数据当成演示完成。`;

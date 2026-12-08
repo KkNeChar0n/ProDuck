@@ -20,3 +20,14 @@ export function pageGroups(pages: SourcePage[]) {
     ),
   }));
 }
+
+/** Presentation only: keep the source creation queue intact. */
+export function reviewSections(pages: SourcePage[], approved: Set<string>) {
+  return [false, true]
+    .map((done) => ({
+      approved: done,
+      title: done ? "已通过" : "待处理",
+      groups: pageGroups(pages.filter((p) => approved.has(p.id) === done)),
+    }))
+    .filter((section) => section.groups.length);
+}

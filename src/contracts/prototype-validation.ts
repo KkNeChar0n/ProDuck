@@ -1,3 +1,4 @@
+import type { PrototypeScenario } from "./prototype-scenarios.js";
 export interface ValidationStep {
   label: string;
   status: "passed" | "failed" | "skipped";
@@ -12,8 +13,10 @@ export interface PrototypeValidation {
   repairs: number;
   history?: { attempt: number; errors: string[] }[];
   coverage: string;
+  scenarioCount?: number;
 }
 export type PrototypeValidator = (
   html: string,
   signal: AbortSignal,
+  scenarios?: PrototypeScenario[],
 ) => Promise<PrototypeValidation>;

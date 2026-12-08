@@ -157,6 +157,103 @@ app.on("window-all-closed", () => {});
     ),
     false,
   );
+  const scenarioHtml = `<html><body><div id="app"><h1>演示列表</h1><table><tbody id="rows"><tr><td>示例甲</td></tr><tr><td>示例乙</td></tr><tr><td>示例丙</td></tr></tbody></table><p id="count">3</p><button id="add">新增</button><div id="editor" hidden><form id="entry"><input id="entry-name" required><button id="submit">保存</button></form></div></div><script>window.__produckMounted=true;const rows=document.getElementById('rows'),editor=document.getElementById('editor');document.getElementById('add').onclick=()=>editor.hidden=false;document.getElementById('entry').onsubmit=e=>{e.preventDefault();const row=document.createElement('tr'),cell=document.createElement('td');cell.textContent=document.getElementById('entry-name').value;row.appendChild(cell);rows.appendChild(row);document.getElementById('count').textContent=rows.children.length;editor.hidden=true;};</script></body></html>`;
+  const scenarioPlan = [
+    {
+      name: "演示记录",
+      purpose: "data",
+      steps: [{ action: "expect-count", selector: "#rows tr", min: 3 }],
+    },
+    {
+      name: "必填阻止保存",
+      purpose: "validation",
+      steps: [
+        { action: "click", selector: "#add" },
+        { action: "click", selector: "#submit" },
+        { action: "expect-invalid", selector: "#entry-name" },
+        { action: "expect-text", selector: "#count", value: "3" },
+      ],
+    },
+    {
+      name: "新增并验证结果",
+      purpose: "flow",
+      steps: [
+        { action: "click", selector: "#add" },
+        { action: "fill", selector: "#entry-name", value: "新增测试记录" },
+        { action: "click", selector: "#submit" },
+        { action: "expect-text", selector: "#rows", value: "新增测试记录" },
+        { action: "expect-text", selector: "#count", value: "4" },
+      ],
+    },
+  ];
+  const scenariosPassed = await validatePrototype(
+    scenarioHtml,
+    new AbortController().signal,
+    [...scenarioPlan, { ...scenarioPlan[2], name: "独立状态再次新增" }],
+  );
+  assert.equal(
+    scenariosPassed.status,
+    "passed",
+    JSON.stringify(scenariosPassed),
+  );
+  assert.equal(scenariosPassed.scenarioCount, 4);
+  const dead = await validatePrototype(
+    scenarioHtml.replace("rows.appendChild(row);", ""),
+    new AbortController().signal,
+    scenarioPlan,
+  );
+  assert.equal(
+    dead.status,
+    "failed",
+    "no-op save cannot pass just because no error occurred",
+  );
+  assert(dead.errors.some((e) => e.includes("新增并验证结果")));
+  const shallow = await validatePrototype(
+    scenarioHtml,
+    new AbortController().signal,
+    [
+      scenarioPlan[0],
+      scenarioPlan[1],
+      {
+        name: "敷衍结果",
+        purpose: "flow",
+        steps: [
+          { action: "click", selector: "#add" },
+          { action: "expect-text", selector: "h1", value: "演示列表" },
+        ],
+      },
+    ],
+  );
+  assert.equal(shallow.status, "failed");
+  assert(shallow.errors.some((e) => e.includes("操作前已经满足")));
+  const incomplete = await validatePrototype(
+    scenarioHtml,
+    new AbortController().signal,
+    [scenarioPlan[0]],
+  );
+  assert.equal(
+    incomplete.status,
+    "failed",
+    "data-only checks cannot certify an interactive form",
+  );
+  assert(incomplete.errors.some((e) => e.includes("主要入口")));
+  const empty = await validatePrototype(
+    scenarioHtml.replace(
+      /<tbody id="rows">[\s\S]*?<\/tbody>/,
+      '<tbody id="rows"></tbody>',
+    ),
+    new AbortController().signal,
+    scenarioPlan,
+  );
+  assert.equal(
+    empty.status,
+    "failed",
+    "empty initial list is not usable demonstration data",
+  );
+  assert(empty.errors.some((e) => e.includes("演示记录")));
+  console.log(
+    "PASS scenario outcomes: seeded data, required validation, saved record, isolated retries, no-op rejection and stale assertion rejection",
+  );
   win.destroy();
   // Exercise optional real source read-only with empty demos; this probes compilation, not semantic acceptance.
   if (process.env.PRODUCK_CHECK_SOURCE) {

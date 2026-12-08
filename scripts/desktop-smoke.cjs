@@ -33,7 +33,7 @@ writeFileSync(
   join(input, "public/logo.svg"),
   '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="18" fill="#aacc88"/></svg>',
 );
-const page = `<template><section><h1>客户管理</h1><button id="to-report" @click="router.push({name:'Reports',query:{from:'customers'}})">查看报表</button><button id="add" @click="open=true">新建客户</button><p v-for="item in items" :key="item.id">{{item.name}}</p><dialog :open="open"><label>名称<input id="name" v-model="name"></label><button id="save" @click="save">保存</button><button @click="open=false">取消</button></dialog><form id="offline-form" @submit.prevent="advance"><input id="offline-email" type="email" required v-model="offlineEmail"><button id="offline-next">下一步</button></form><p id="offline-error">{{offlineError}}</p><p id="offline-step">{{offlineStep}}</p></section></template><script setup>import {useRouter} from 'vue-router';const router=useRouter();import {ref,onMounted} from 'vue';import axios from 'axios';import Cookies from 'js-cookie';if(Cookies.get('preview-user')!==undefined)throw new Error('cookie leaked across previews');Cookies.set('preview-user','mock-only');if(Cookies.get('preview-user')!=='mock-only')throw new Error('cookie write failed');Cookies.remove('preview-user');if(Cookies.get('preview-user')!==undefined)throw new Error('cookie remove failed');const offlineEmail=ref(''),offlineError=ref(''),offlineStep=ref(1);async function advance(){if(offlineEmail.value==='blocked@example.com'){offlineError.value='该邮箱不允许提交';return}await axios.post('/offline-submit-not-configured',{email:offlineEmail.value});offlineStep.value=2}const items=ref([]),name=ref(''),open=ref(false);onMounted(async()=>{items.value=(await axios.get('/items')).data});async function save(){items.value.push((await axios.post('/items',{name:name.value})).data);open.value=false}</script><style scoped>h1{font-size:24px}dialog{position:fixed;top:25%;border:1px solid #ccd;border-radius:12px;padding:30px}label{display:block;margin-bottom:20px}</style>`;
+const page = `<template><section><h1>客户管理</h1><button id="to-report" @click="router.push({name:'Reports',query:{from:'customers'}})">查看报表</button><button id="add" @click="open=true">新建客户</button><p class="customer-row" v-for="item in items" :key="item.id">{{item.name}}</p><dialog :open="open"><label>名称<input id="name" v-model="name"></label><button id="save" @click="save">保存</button><button @click="open=false">取消</button></dialog><form id="offline-form" @submit.prevent="advance"><input id="offline-email" type="email" required v-model="offlineEmail"><button id="offline-next">下一步</button></form><p id="offline-error">{{offlineError}}</p><p id="offline-step">{{offlineStep}}</p></section></template><script setup>import {useRouter} from 'vue-router';const router=useRouter();import {ref,onMounted} from 'vue';import axios from 'axios';import Cookies from 'js-cookie';if(Cookies.get('preview-user')!==undefined)throw new Error('cookie leaked across previews');Cookies.set('preview-user','mock-only');if(Cookies.get('preview-user')!=='mock-only')throw new Error('cookie write failed');Cookies.remove('preview-user');if(Cookies.get('preview-user')!==undefined)throw new Error('cookie remove failed');const offlineEmail=ref(''),offlineError=ref(''),offlineStep=ref(1);async function advance(){if(offlineEmail.value==='blocked@example.com'){offlineError.value='该邮箱不允许提交';return}await axios.post('/offline-submit-not-configured',{email:offlineEmail.value});offlineStep.value=2}const items=ref([]),name=ref(''),open=ref(false);onMounted(async()=>{items.value=(await axios.get('/items')).data});async function save(){items.value.push((await axios.post('/items',{name:name.value})).data);open.value=false}</script><style scoped>h1{font-size:24px}dialog{position:fixed;top:25%;border:1px solid #ccd;border-radius:12px;padding:30px}label{display:block;margin-bottom:20px}</style>`;
 writeFileSync(join(input, "src/views/Customers.vue"), page);
 writeFileSync(
   join(input, "src/views/Reports.vue"),
@@ -55,9 +55,10 @@ const mocks = {
       data: [
         { id: 1, name: "示例客户" },
         { id: 2, name: "客户乙" },
+        { id: 3, name: "客户丙" },
       ],
     },
-    { url: "/items", method: "post", data: { id: 3, name: "新增成功" } },
+    { url: "/items", method: "post", data: { id: 4, name: "新增成功" } },
   ],
 };
 async function wait(check, label = "condition") {
@@ -109,6 +110,87 @@ async function wait(check, label = "condition") {
             : prompt.includes("PRD 草稿")
               ? "# 客户管理 PRD\n## 目标\n管理客户名单。\n## 验收\n新增后显示模拟结果。"
               : JSON.stringify(mocks);
+      if (prompt.startsWith("PRODUCK_TEST_PLAN")) {
+        const scenarios = prompt.includes("当前页面 src/views/Reports.vue")
+          ? [
+              {
+                name: "报表页面内容",
+                purpose: "data",
+                steps: [
+                  { action: "expect-text", selector: "h1", value: "报表" },
+                ],
+              },
+            ]
+          : [
+              {
+                name: "列表演示记录",
+                purpose: "data",
+                steps: [
+                  { action: "expect-count", selector: ".customer-row", min: 3 },
+                  {
+                    action: "expect-text",
+                    selector: ".customer-row:first-of-type",
+                    value: "示例客户",
+                  },
+                ],
+              },
+              {
+                name: "新增后列表增加",
+                purpose: "flow",
+                steps: [
+                  { action: "click", selector: "#add" },
+                  { action: "fill", selector: "#name", value: "演示新增" },
+                  { action: "click", selector: "#save" },
+                  { action: "expect-count", selector: ".customer-row", min: 4 },
+                  {
+                    action: "expect-text",
+                    selector: ".customer-row:nth-of-type(4)",
+                    value: "新增成功",
+                  },
+                ],
+              },
+              {
+                name: "必填邮箱校验",
+                purpose: "validation",
+                steps: [
+                  { action: "fill", selector: "#offline-email", value: "" },
+                  { action: "click", selector: "#offline-next" },
+                  { action: "expect-invalid", selector: "#offline-email" },
+                  {
+                    action: "expect-text",
+                    selector: "#offline-step",
+                    value: "1",
+                  },
+                ],
+              },
+              {
+                name: "有效邮箱继续",
+                purpose: "flow",
+                steps: [
+                  {
+                    action: "fill",
+                    selector: "#offline-email",
+                    value: "demo@example.com",
+                  },
+                  { action: "click", selector: "#offline-next" },
+                  {
+                    action: "expect-text",
+                    selector: "#offline-step",
+                    value: "2",
+                  },
+                ],
+              },
+              {
+                name: "关联报表",
+                purpose: "flow",
+                steps: [
+                  { action: "click", selector: "#to-report" },
+                  { action: "expect-route", value: "/Reports?from=customers" },
+                ],
+              },
+            ];
+        content = JSON.stringify({ scenarios });
+      }
       if (
         prompt.startsWith("PRODUCK_CLARIFY_CHECK") &&
         clarificationRounds > 0
@@ -680,7 +762,7 @@ async function wait(check, label = "condition") {
   );
   await new Promise((r) => setTimeout(r, 1300));
   await wc.executeJavaScript(
-    "document.querySelector('.source-page button').click()",
+    "Array.from(document.querySelectorAll('.source-page')).find(p=>p.textContent.includes('src/views/Customers.vue')).querySelector('button').click()",
   );
   await wait(
     () =>
@@ -690,6 +772,18 @@ async function wait(check, label = "condition") {
   await wait(
     () => preview()?.executeJavaScript("!!document.querySelector('#add')"),
     "selected page",
+  );
+  assert.deepEqual(
+    await wc.executeJavaScript(
+      "Array.from(document.querySelectorAll('.page-review-section')).map(s=>s.dataset.approved)",
+    ),
+    ["false", "true"],
+    "approved section follows all pending pages",
+  );
+  assert(
+    await wc.executeJavaScript(
+      "document.querySelector('.page-review-section[data-approved=true]').textContent.includes('src/views/Customers.vue')",
+    ),
   );
   const logicalWidth = await preview().executeJavaScript("innerWidth");
   assert(Math.abs(logicalWidth - 1440) <= 3, "fixed logical viewport");

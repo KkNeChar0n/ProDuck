@@ -1,4 +1,4 @@
-import { pageGroups } from "../../contracts/page-groups";
+import { reviewSections } from "../../contracts/page-groups";
 import { DataFillPanel } from "./DataFillPanel";
 import { IterationDelivery } from "./IterationDelivery";
 import type { VersionWorkflowState } from "../../contracts/version-workflow";
@@ -552,7 +552,9 @@ export function Workbench({
                 {runtimeIssue
                   ? "运行出现新异常，请重新自检修复"
                   : details.selfValidation?.status === "passed"
-                    ? "自检通过，可开始人工验收"
+                    ? details.selfValidation.scenarioCount
+                      ? "场景自检通过，可开始人工验收"
+                      : "基础检查通过，请补充完整交互自检"
                     : details.selfValidation?.status === "failed"
                       ? "自检失败，暂不可验收"
                       : "此页面尚未完成自动自检"}
@@ -638,129 +640,152 @@ export function Workbench({
             </section>
           )}
           <div className="source-page-list">
-            {pageGroups(state?.snapshot?.pages ?? []).map((group) => (
-              <section className="source-module" key={group.id}>
+            {reviewSections(
+              state?.snapshot?.pages ?? [],
+              new Set(
+                (state?.snapshot?.pages ?? [])
+                  .filter(
+                    (p) =>
+                      versions.find((v) => v.id === state?.candidates[p.id])
+                        ?.approved,
+                  )
+                  .map((p) => p.id),
+              ),
+            ).map((section) => (
+              <section
+                className="page-review-section"
+                data-approved={section.approved}
+                key={section.title}
+              >
                 <h3>
-                  {group.title} <small>{group.pages.length} 页</small>
+                  {section.title} ·{" "}
+                  {section.groups.reduce((n, g) => n + g.pages.length, 0)} 页
                 </h3>
-                <p className="muted">按列表 → 新增 → 编辑 → 详情顺序制作</p>
-                {group.pages.map((p) => {
-                  const version = versions.find(
-                    (v) => v.id === state?.candidates[p.id],
-                  );
-                  return (
-                    <div
-                      className={`source-page ${version?.id === selected ? "is-current" : ""}`}
-                      key={p.id}
-                    >
-                      <div>
-                        <strong>
-                          {p.role} · {p.title}
-                        </strong>
-                        <p className="page-description">
-                          {p.description ?? "页面说明待补充。"}
-                        </p>
-                        <small className="page-review-hint">
-                          {p.reviewHint}
-                        </small>
-                        <small>{p.file}</small>
-                        <small>
-                          {p.parentPageId
-                            ? "所属列表：" +
-                              state?.snapshot?.pages.find(
-                                (x) => x.id === p.parentPageId,
-                              )?.title
-                            : p.relationshipEvidence}
-                        </small>
-                        {!!p.relatedPageIds?.length && (
-                          <small>
-                            关联：
-                            {p.relatedPageIds
-                              .map(
-                                (id) =>
+                {section.groups.map((group) => (
+                  <section className="source-module" key={group.id}>
+                    <h3>
+                      {group.title} <small>{group.pages.length} 页</small>
+                    </h3>
+                    <p className="muted">按列表 → 新增 → 编辑 → 详情顺序制作</p>
+                    {group.pages.map((p) => {
+                      const version = versions.find(
+                        (v) => v.id === state?.candidates[p.id],
+                      );
+                      return (
+                        <div
+                          className={`source-page ${version?.id === selected ? "is-current" : ""}`}
+                          key={p.id}
+                        >
+                          <div>
+                            <strong>
+                              {p.role} · {p.title}
+                            </strong>
+                            <p className="page-description">
+                              {p.description ?? "页面说明待补充。"}
+                            </p>
+                            <small className="page-review-hint">
+                              {p.reviewHint}
+                            </small>
+                            <small>{p.file}</small>
+                            <small>
+                              {p.parentPageId
+                                ? "所属列表：" +
                                   state?.snapshot?.pages.find(
-                                    (x) => x.id === id,
-                                  )?.title,
-                              )
-                              .filter(Boolean)
-                              .join("、")}
-                          </small>
-                        )}
-                        {!!p.unresolvedRoutes?.length && (
-                          <small>
-                            待确认跳转：{p.unresolvedRoutes.join("、")}
-                          </small>
-                        )}
-                        <small>
-                          {version
-                            ? version.approved
-                              ? "已通过"
-                              : "待体验审核"
-                            : "尚未制作"}
-                        </small>
-                      </div>
-                      <div className="page-task-actions">
-                        {version && (
-                          <button onClick={() => setSelected(version.id)}>
-                            {version.id === selected ? "正在查看" : "查看"}
-                          </button>
-                        )}
-                        {workflow.phase === "understand" && (
-                          <button
-                            disabled={
-                              busy ||
-                              running ||
-                              !state?.approvedMemoryHash ||
-                              (!version &&
-                                state?.snapshot?.pages.find(
-                                  (x) => !state?.candidates[x.id],
-                                )?.id !== p.id)
-                            }
-                            onClick={() =>
-                              void perform(async () => {
-                                await desktop().sourceProject.generate(
-                                  projectId,
-                                  p.id,
-                                );
-                                await refresh();
-                              })
-                            }
-                          >
-                            {version ? "重制" : "制作"}
-                          </button>
-                        )}
-                        {workflow.phase === "understand" && (
-                          <button
-                            className="text-delete"
-                            disabled={busy || running}
-                            onClick={() =>
-                              void perform(async () => {
-                                const removed =
-                                  await desktop().sourceProject.deletePage(
-                                    projectId,
-                                    p.id,
-                                  );
-                                if (removed) {
-                                  if (
-                                    currentPage?.id === p.id ||
-                                    version?.id === selected
-                                  ) {
-                                    setSelected("");
-                                    setDetails(null);
-                                    await desktop().workbench.hide();
-                                  }
-                                  await refresh();
+                                    (x) => x.id === p.parentPageId,
+                                  )?.title
+                                : p.relationshipEvidence}
+                            </small>
+                            {!!p.relatedPageIds?.length && (
+                              <small>
+                                关联：
+                                {p.relatedPageIds
+                                  .map(
+                                    (id) =>
+                                      state?.snapshot?.pages.find(
+                                        (x) => x.id === id,
+                                      )?.title,
+                                  )
+                                  .filter(Boolean)
+                                  .join("、")}
+                              </small>
+                            )}
+                            {!!p.unresolvedRoutes?.length && (
+                              <small>
+                                待确认跳转：{p.unresolvedRoutes.join("、")}
+                              </small>
+                            )}
+                            <small>
+                              {version
+                                ? version.approved
+                                  ? "已通过"
+                                  : "待体验审核"
+                                : "尚未制作"}
+                            </small>
+                          </div>
+                          <div className="page-task-actions">
+                            {version && (
+                              <button onClick={() => setSelected(version.id)}>
+                                {version.id === selected ? "正在查看" : "查看"}
+                              </button>
+                            )}
+                            {workflow.phase === "understand" && (
+                              <button
+                                disabled={
+                                  busy ||
+                                  running ||
+                                  !state?.approvedMemoryHash ||
+                                  (!version &&
+                                    state?.snapshot?.pages.find(
+                                      (x) => !state?.candidates[x.id],
+                                    )?.id !== p.id)
                                 }
-                              })
-                            }
-                          >
-                            删除
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                                onClick={() =>
+                                  void perform(async () => {
+                                    await desktop().sourceProject.generate(
+                                      projectId,
+                                      p.id,
+                                    );
+                                    await refresh();
+                                  })
+                                }
+                              >
+                                {version ? "重制" : "制作"}
+                              </button>
+                            )}
+                            {workflow.phase === "understand" && (
+                              <button
+                                className="text-delete"
+                                disabled={busy || running}
+                                onClick={() =>
+                                  void perform(async () => {
+                                    const removed =
+                                      await desktop().sourceProject.deletePage(
+                                        projectId,
+                                        p.id,
+                                      );
+                                    if (removed) {
+                                      if (
+                                        currentPage?.id === p.id ||
+                                        version?.id === selected
+                                      ) {
+                                        setSelected("");
+                                        setDetails(null);
+                                        await desktop().workbench.hide();
+                                      }
+                                      await refresh();
+                                    }
+                                  })
+                                }
+                              >
+                                删除
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </section>
+                ))}
               </section>
             ))}
           </div>

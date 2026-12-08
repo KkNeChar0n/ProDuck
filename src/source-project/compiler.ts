@@ -4,7 +4,7 @@ import {
   removeGateMarkup,
   removeGateImports,
 } from "./gate-scenarios.js";
-export const sourceRuntimeVersion = "module-navigation-2";
+export const sourceRuntimeVersion = "scenario-validation-3";
 import { createOfflineApi } from "./offline-api.js";
 import { prototypeCsp } from "../prototypes/policy.js";
 import { build, type Plugin } from "esbuild";
@@ -117,6 +117,7 @@ const route={path:${JSON.stringify(page.route)},name:${JSON.stringify(page.route
 const linkedRoutes=${JSON.stringify(snapshot.pages.filter((p) => p.id !== page.id && p.kind !== "gate").map((p) => ({ path: p.route, name: p.routeName ?? p.route.slice(1) })))};
 const router=createRouter({history:createMemoryHistory(),routes:[...linkedRoutes,${snapshot.layout ? `{path:'/',component:Layout,children:[route]}` : "route"}]});
 const originalAddRoute=router.addRoute.bind(router);router.addRoute=(...args)=>{const added=args[args.length-1];if(added?.component&&typeof added.path==='string')for(const linked of linkedRoutes)if(linked.path.toLowerCase()===added.path.toLowerCase()&&router.hasRoute(linked.name))router.removeRoute(linked.name);return originalAddRoute(...args)};
+router.afterEach(to=>window.dispatchEvent(new CustomEvent('produck-route-observed',{detail:to.fullPath})));
 router.beforeEach(to=>{if(to.name!==${JSON.stringify(page.routeName ?? page.route.slice(1))}&&!to.matched.some(record=>record.components?.default)){window.parent.postMessage({type:'produck-route',route:to.fullPath},'*');return false}}); window.addEventListener('message',event=>{if(event.source!==window.parent||event.data?.type!=='produck-route-context')return;try{const url=new URL(event.data.route,'https://prototype.invalid');const route=url.hash.startsWith('#/')?url.hash.slice(1):url.pathname+url.search;const query=Object.fromEntries(new URLSearchParams(route.split('?')[1]||''));const target=router.resolve({path:route.split('?')[0]});router.replace({path:target.name===${JSON.stringify(page.routeName ?? page.route.slice(1))}?target.path:router.currentRoute.value.path,query})}catch{}}); export default router;`;
   const mocksJson = JSON.stringify(mocks).replace(/</g, "\\u003c");
   const axios = `import axios from ${JSON.stringify(require.resolve("axios/dist/browser/axios.cjs"))};

@@ -248,3 +248,67 @@ test("module queue blocks create before list without asking model", async () => 
     f.close();
   }
 });
+
+test("interaction scenarios persist and self repair cannot replace them to bypass failures", async () => {
+  const f = fixture();
+  const scenarios = [
+    {
+      name: "实际数据",
+      purpose: "data",
+      steps: [{ action: "expect-text", selector: "h1", value: "FIXED_TEXT" }],
+    },
+  ];
+  let checks = 0;
+  (f.source as any).validator = async (
+    _html: string,
+    _signal: AbortSignal,
+    received: unknown,
+  ) => {
+    assert.deepEqual(JSON.parse(JSON.stringify(received)), scenarios);
+    checks++;
+    return {
+      status: checks === 1 ? "failed" : "passed",
+      runtimeVersion: sourceRuntimeVersion,
+      checkedAt: new Date().toISOString(),
+      steps: [],
+      errors: checks === 1 ? ["示例数据未展示"] : [],
+      repairs: 0,
+      coverage: "fixture",
+      scenarioCount: 1,
+    };
+  };
+  (f.source as any).ask = async (_id: string, _state: any, prompt: string) =>
+    JSON.stringify(
+      prompt.startsWith("PRODUCK_SELF_REPAIR")
+        ? {
+            patches: [
+              {
+                path: "src/views/Items.vue",
+                before: "BUG_TEXT",
+                after: "FIXED_TEXT",
+              },
+            ],
+            scenarios: [],
+          }
+        : { responses: [], scenarios },
+    );
+  try {
+    const p = f.source.state(f.id).snapshot!.pages[0];
+    const result = await f.source.generate(f.id, p.id);
+    assert.equal(result.task?.state, "succeeded", result.task?.message);
+    assert.equal(checks, 2);
+    await f.source.seed(
+      f.id,
+      f.source.revision(f.id, result.candidates[p.id]),
+      result.candidates[p.id],
+      true,
+    );
+    assert.equal(checks, 3, "iteration copies run the same scenarios");
+    assert.deepEqual(
+      f.source.revision(f.id, result.candidates[p.id]).scenarios,
+      scenarios,
+    );
+  } finally {
+    f.close();
+  }
+});

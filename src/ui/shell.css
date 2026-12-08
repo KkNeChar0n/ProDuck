@@ -2167,3 +2167,16 @@ button.talk-trigger {
   border-left: 2px solid #d8ddce;
   padding-left: 10px;
 }
+.page-review-section > h3 {
+  font-size: 13px;
+  color: #52634b;
+  margin: 18px 0 8px;
+}
+.page-review-section[data-approved="true"] {
+  border-top: 1px solid #deddd3;
+  margin-top: 18px;
+  padding-top: 4px;
+}
+.page-review-section[data-approved="true"] > h3 {
+  color: #777d72;
+}

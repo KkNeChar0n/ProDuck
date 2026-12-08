@@ -1,3 +1,5 @@
+import { runScenarios } from "./prototype-scenarios.js";
+import { parseScenarios } from "../contracts/prototype-scenarios.js";
 import { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
 import type {
@@ -12,7 +14,11 @@ import { prototypeCsp } from "../prototypes/policy.js";
 import { sourceRuntimeVersion } from "../source-project/compiler.js";
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Every interaction executes inside a fresh, offline, disposable page. No user session or IPC.
-export const validatePrototype: PrototypeValidator = async (html, signal) => {
+export const validatePrototype: PrototypeValidator = async (
+  html,
+  signal,
+  scenarios,
+) => {
   signal.throwIfAborted();
   const window = new BrowserWindow({
     show: false,
@@ -35,6 +41,7 @@ export const validatePrototype: PrototypeValidator = async (html, signal) => {
     steps: [],
     errors: [],
     repairs: 0,
+    scenarioCount: 0,
     coverage:
       "已检查页面挂载、运行异常、可见基础操作及表单输入；不代表全部业务路径通过，仍需人工验收。",
   };
@@ -60,10 +67,13 @@ export const validatePrototype: PrototypeValidator = async (html, signal) => {
   const close = () => {
     if (!window.isDestroyed()) window.destroy();
   };
-  const timer = setTimeout(() => {
-    errors.add("自检运行超过 30 秒");
-    close();
-  }, 30000);
+  const timer = setTimeout(
+    () => {
+      errors.add("自检运行超过时限，尚未完成全部场景");
+      close();
+    },
+    scenarios?.length ? 120000 : 30000,
+  );
   signal.addEventListener("abort", close, { once: true });
   const evaluate = async (code: string) => {
     signal.throwIfAborted();
@@ -87,10 +97,19 @@ export const validatePrototype: PrototypeValidator = async (html, signal) => {
     return s;
   };
   try {
-    const document = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"><script>${previewCookieBootstrap}${previewRuntimeBootstrap}window.alert=()=>{};window.confirm=()=>true;window.prompt=(_,value="")=>value;window.__produckCheckVisible=e=>{const r=e.getBoundingClientRect();if(!r.width||!r.height||getComputedStyle(e).visibility==='hidden')return false;const x=Math.max(0,Math.min(innerWidth-1,r.left+r.width/2)),y=Math.max(0,Math.min(innerHeight-1,r.top+r.height/2));const top=document.elementFromPoint(x,y);return !!top&&(top===e||e.contains(top))};</script></head><body>${html}</body></html>`;
-    await wc.loadURL(
-      "data:text/html;charset=utf-8," + encodeURIComponent(document),
-    );
+    const document = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"><script>${previewCookieBootstrap}${previewRuntimeBootstrap}window.__produckCheckRoutes=[];window.addEventListener('message',e=>{if(e.source===window&&e.data?.type==='produck-route')window.__produckCheckRoutes.push(e.data.route)});window.addEventListener('produck-route-observed',e=>window.__produckCheckRoutes.push(e.detail));window.alert=()=>{};window.confirm=()=>true;window.prompt=(_,value="")=>value;window.__produckCheckVisible=e=>{const r=e.getBoundingClientRect();if(!r.width||!r.height||getComputedStyle(e).visibility==='hidden')return false;const x=Math.max(0,Math.min(innerWidth-1,r.left+r.width/2)),y=Math.max(0,Math.min(innerHeight-1,r.top+r.height/2));const top=document.elementFromPoint(x,y);return !!top&&(top===e||e.contains(top))};</script></head><body>${html}</body></html>`;
+    const reload = async () => {
+      await wc.loadURL(
+        "data:text/html;charset=utf-8," + encodeURIComponent(document),
+      );
+      for (let i = 0; i < 20; i++) {
+        const s = await state();
+        if (s.mounted) break;
+        await pause(100);
+      }
+      await pause(250);
+    };
+    await reload();
     let s = await state();
     for (let i = 0; i < 16 && !s.mounted && !s.error; i++) {
       await pause(150);
@@ -99,6 +118,30 @@ export const validatePrototype: PrototypeValidator = async (html, signal) => {
     if (!s.mounted || s.nodes < 2 || !s.text?.trim())
       errors.add("页面未成功挂载或内容为空");
     await inspect("首次加载与页面内容");
+    if (scenarios?.length) {
+      const plan = parseScenarios(scenarios);
+      const evidence = await evaluate(
+        `(()=>({interactive:[...document.querySelectorAll('button,[role="button"]')].some(e=>/新增|新建|编辑|保存|提交|下一步|查询|搜索|详情/.test(e.textContent)),required:!!document.querySelector('[required],[aria-required="true"]'),emptyTables:[...document.querySelectorAll('table')].filter(t=>t.querySelector('tbody')&&![...t.querySelectorAll('tbody tr')].some(r=>r.querySelector('td')&&r.textContent.trim()&&!/暂无|没有数据|no data|no records/i.test(r.textContent))).length}))()`,
+      );
+      if (evidence.interactive && !plan.some((s) => s.purpose === "flow"))
+        errors.add("页面有主要操作，但未提供主流程结果测试");
+      if (evidence.required && !plan.some((s) => s.purpose === "validation"))
+        errors.add("页面有必填校验，但未提供错误输入测试");
+      const clicks = plan.flatMap((s) =>
+        s.steps
+          .filter((step) => step.action === "click")
+          .map((step) => step.selector),
+      );
+      const uncovered = await evaluate(
+        `(()=>{const selectors=${JSON.stringify(clicks)};return [...document.querySelectorAll('button,[role="button"]')].filter(e=>window.__produckCheckVisible(e)&&!e.disabled&&/新增|新建|添加|编辑|保存|提交|下一步|查询|搜索|详情/.test(e.textContent)&&!/删除|支付|下载|导出/.test(e.textContent)&&!selectors.some(selector=>{try{return [...document.querySelectorAll(selector)].some(n=>n===e||e.contains(n))}catch{return false}})).map(e=>e.textContent.trim().slice(0,60))})()`,
+      );
+      if (uncovered.length)
+        errors.add(
+          "自检用例未覆盖主要入口：" + [...new Set(uncovered)].join("、"),
+        );
+      if (evidence.emptyTables)
+        errors.add("列表没有可用演示记录，需要补充可测试的模拟数据");
+    }
     if (!errors.size) {
       // Bounded discovery: click actual visible controls, never links/downloads/destructive commands.
       const visited: string[] = [];
@@ -157,6 +200,19 @@ export const validatePrototype: PrototypeValidator = async (html, signal) => {
           status: "skipped",
           detail: "当前页面没有可自动识别的操作按钮，请人工核对其他交互",
         });
+    }
+    if (scenarios?.length) {
+      const plan = parseScenarios(scenarios);
+      const scenarioErrors = await runScenarios(
+        plan,
+        evaluate,
+        reload,
+        signal,
+        report.steps,
+      );
+      scenarioErrors.forEach((e) => errors.add(e));
+      report.scenarioCount = plan.length;
+      report.coverage = `已执行 ${plan.length} 个独立场景（演示数据、主流程及校验，以检查步骤为准）；跨页仅确认跳转请求，目标页单独自检。未覆盖的业务分支仍需人工验收。`;
     }
   } catch (error) {
     signal.throwIfAborted();
