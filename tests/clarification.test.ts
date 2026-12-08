@@ -129,3 +129,19 @@ test("nested operations retain owning run and cannot mark it complete", async ()
   f.service.finish(f.p.id, op);
   assert.equal(f.service.list(f.p.id)[0].status, "complete");
 });
+
+test("preflight receives late interaction evidence instead of asking for already imported code", async () => {
+  const f = fixture([ready]);
+  f.models.request = async (_id?: string, prompt?: string) => {
+    assert.match(prompt!, /已有新增页跳转 goCreateOrder/);
+    assert.match(prompt!, /不调用真实后端/);
+    return {} as any;
+  };
+  await f.service.ensure(
+    f.p.id,
+    op,
+    "索引" + "x".repeat(19000) + "已有新增页跳转 goCreateOrder",
+    new AbortController().signal,
+  );
+  assert.equal(f.service.list(f.p.id)[0].status, "ready");
+});

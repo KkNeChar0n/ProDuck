@@ -5,6 +5,16 @@ export interface SourcePage {
   description?: string;
   reviewHint?: string;
   route: string;
+  routeName?: string;
+  routeEvidence?: string;
+  routeParent?: string;
+  moduleId?: string;
+  moduleTitle?: string;
+  role?: "列表" | "新增" | "编辑" | "详情" | "其他" | "拦截场景";
+  parentPageId?: string;
+  relatedPageIds?: string[];
+  unresolvedRoutes?: string[];
+  relationshipEvidence?: string;
   kind?: "gate";
   gateProp?: string;
 }

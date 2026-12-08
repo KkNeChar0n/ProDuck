@@ -4,7 +4,7 @@ import {
   removeGateMarkup,
   removeGateImports,
 } from "./gate-scenarios.js";
-export const sourceRuntimeVersion = "navigation-1";
+export const sourceRuntimeVersion = "module-navigation-2";
 import { createOfflineApi } from "./offline-api.js";
 import { prototypeCsp } from "../prototypes/policy.js";
 import { build, type Plugin } from "esbuild";
@@ -113,9 +113,11 @@ export async function compilePage(
     );
   };
   const router = `import {createRouter,createMemoryHistory} from 'vue-router'; import Page from ${JSON.stringify(page.kind === "gate" ? "produck-gate" : "@/" + page.file.slice(4))}; ${snapshot.layout ? `import Layout from ${JSON.stringify("@/" + snapshot.layout.slice(4))};` : ""}
-const route={path:${JSON.stringify(page.route)},name:${JSON.stringify(page.route.slice(1))},component:Page,meta:{title:${JSON.stringify(page.title)}}};
-const router=createRouter({history:createMemoryHistory(),routes:[${snapshot.layout ? `{path:'/',component:Layout,children:[route]}` : "route"}]});
-router.beforeEach(to=>{if(to.path!==${JSON.stringify(page.route)}&&!to.matched.length){if(window.parent!==window)window.parent.postMessage({type:'produck-route',route:to.fullPath},'*');else window.dispatchEvent(new CustomEvent('produck-navigation-note',{detail:'该页面尚未制作：'+to.path}));return false}}); window.addEventListener('message',event=>{if(event.source!==window.parent||event.data?.type!=='produck-route-context')return;try{const url=new URL(event.data.route,'https://prototype.invalid');const route=url.hash.startsWith('#/')?url.hash.slice(1):url.pathname+url.search;const query=Object.fromEntries(new URLSearchParams(route.split('?')[1]||''));router.replace({path:${JSON.stringify(page.route)},query})}catch{}}); export default router;`;
+const route={path:${JSON.stringify(page.route)},name:${JSON.stringify(page.routeName ?? page.route.slice(1))},component:Page,meta:{title:${JSON.stringify(page.title)}}};
+const linkedRoutes=${JSON.stringify(snapshot.pages.filter((p) => p.id !== page.id && p.kind !== "gate").map((p) => ({ path: p.route, name: p.routeName ?? p.route.slice(1) })))};
+const router=createRouter({history:createMemoryHistory(),routes:[...linkedRoutes,${snapshot.layout ? `{path:'/',component:Layout,children:[route]}` : "route"}]});
+const originalAddRoute=router.addRoute.bind(router);router.addRoute=(...args)=>{const added=args[args.length-1];if(added?.component&&typeof added.path==='string')for(const linked of linkedRoutes)if(linked.path.toLowerCase()===added.path.toLowerCase()&&router.hasRoute(linked.name))router.removeRoute(linked.name);return originalAddRoute(...args)};
+router.beforeEach(to=>{if(to.name!==${JSON.stringify(page.routeName ?? page.route.slice(1))}&&!to.matched.some(record=>record.components?.default)){window.parent.postMessage({type:'produck-route',route:to.fullPath},'*');return false}}); window.addEventListener('message',event=>{if(event.source!==window.parent||event.data?.type!=='produck-route-context')return;try{const url=new URL(event.data.route,'https://prototype.invalid');const route=url.hash.startsWith('#/')?url.hash.slice(1):url.pathname+url.search;const query=Object.fromEntries(new URLSearchParams(route.split('?')[1]||''));const target=router.resolve({path:route.split('?')[0]});router.replace({path:target.name===${JSON.stringify(page.routeName ?? page.route.slice(1))}?target.path:router.currentRoute.value.path,query})}catch{}}); export default router;`;
   const mocksJson = JSON.stringify(mocks).replace(/</g, "\\u003c");
   const axios = `import axios from ${JSON.stringify(require.resolve("axios/dist/browser/axios.cjs"))};
 axios.defaults.adapter=async config=>{const result=window.__produckOfflineRequest(String(config.url||''),String(config.method||'get'),config.data);return {data:result,status:200,statusText:'OK',headers:{},config,request:{responseType:config.responseType}}}; export default axios; export const {AxiosError,CancelToken,isCancel,isAxiosError}=axios;`;

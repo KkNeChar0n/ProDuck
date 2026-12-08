@@ -1,3 +1,4 @@
+import { pageGroups } from "../../contracts/page-groups";
 import { DataFillPanel } from "./DataFillPanel";
 import { IterationDelivery } from "./IterationDelivery";
 import type { VersionWorkflowState } from "../../contracts/version-workflow";
@@ -151,6 +152,48 @@ export function Workbench({
       onContext(null);
     };
   }, [projectId, refresh]);
+  const pendingRoute = useRef<string | undefined>(undefined);
+  useEffect(
+    () =>
+      desktop().workbench.onRoute((route) => {
+        if (!state?.snapshot) return;
+        const path = route.split("?")[0];
+        const targets = state.snapshot.pages.filter(
+          (p) =>
+            p.route === path ||
+            new RegExp(
+              "^" +
+                p.route
+                  .split("/")
+                  .map((s) =>
+                    s.startsWith(":")
+                      ? "[^/]+"
+                      : s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+                  )
+                  .join("/") +
+                "$",
+            ).test(path),
+        );
+        if (targets.length !== 1) {
+          setError(
+            "该跳转尚未确认对应页面，请在右侧说明目标；不会自动制作替代页面。",
+          );
+          return;
+        }
+        const versionId = state.candidates[targets[0].id];
+        if (!versionId) {
+          setError(
+            `目标页面「${targets[0].title}」尚未制作，请按模块顺序制作后再体验。`,
+          );
+          return;
+        }
+        pendingRoute.current = route;
+        setError("");
+        setSelected(versionId);
+        setReload((value) => value + 1);
+      }),
+    [state],
+  );
   useEffect(() => {
     setReady(false);
     setRuntimeIssue(null);
@@ -160,8 +203,11 @@ export function Workbench({
     if (!selected) return;
     let alive = true;
     void desktop()
-      .workbench.loadPrototype(projectId, selected)
-      .then(() => desktop().workbench.details(projectId, selected))
+      .workbench.loadPrototype(projectId, selected, pendingRoute.current)
+      .then(() => {
+        pendingRoute.current = undefined;
+        return desktop().workbench.details(projectId, selected);
+      })
       .then((d) => {
         if (alive) {
           setDetails(d);
@@ -592,84 +638,131 @@ export function Workbench({
             </section>
           )}
           <div className="source-page-list">
-            {state?.snapshot?.pages.map((p) => {
-              const version = versions.find(
-                (v) => v.id === state.candidates[p.id],
-              );
-              return (
-                <div
-                  className={`source-page ${version?.id === selected ? "is-current" : ""}`}
-                  key={p.id}
-                >
-                  <div>
-                    <strong>{p.title}</strong>
-                    <p className="page-description">
-                      {p.description ?? "页面说明待补充。"}
-                    </p>
-                    <small className="page-review-hint">{p.reviewHint}</small>
-                    <small>{p.file}</small>
-                    <small>
-                      {version
-                        ? version.approved
-                          ? "已通过"
-                          : "待体验审核"
-                        : "尚未制作"}
-                    </small>
-                  </div>
-                  <div className="page-task-actions">
-                    {version && (
-                      <button onClick={() => setSelected(version.id)}>
-                        {version.id === selected ? "正在查看" : "查看"}
-                      </button>
-                    )}
-                    {workflow.phase === "understand" && (
-                      <button
-                        disabled={busy || running || !state.approvedMemoryHash}
-                        onClick={() =>
-                          void perform(async () => {
-                            await desktop().sourceProject.generate(
-                              projectId,
-                              p.id,
-                            );
-                            await refresh();
-                          })
-                        }
-                      >
-                        {version ? "重制" : "制作"}
-                      </button>
-                    )}
-                    {workflow.phase === "understand" && (
-                      <button
-                        className="text-delete"
-                        disabled={busy || running}
-                        onClick={() =>
-                          void perform(async () => {
-                            const removed =
-                              await desktop().sourceProject.deletePage(
-                                projectId,
-                                p.id,
-                              );
-                            if (removed) {
-                              if (
-                                currentPage?.id === p.id ||
-                                version?.id === selected
-                              ) {
-                                setSelected("");
-                                setDetails(null);
-                                await desktop().workbench.hide();
-                              }
-                              await refresh();
+            {pageGroups(state?.snapshot?.pages ?? []).map((group) => (
+              <section className="source-module" key={group.id}>
+                <h3>
+                  {group.title} <small>{group.pages.length} 页</small>
+                </h3>
+                <p className="muted">按列表 → 新增 → 编辑 → 详情顺序制作</p>
+                {group.pages.map((p) => {
+                  const version = versions.find(
+                    (v) => v.id === state?.candidates[p.id],
+                  );
+                  return (
+                    <div
+                      className={`source-page ${version?.id === selected ? "is-current" : ""}`}
+                      key={p.id}
+                    >
+                      <div>
+                        <strong>
+                          {p.role} · {p.title}
+                        </strong>
+                        <p className="page-description">
+                          {p.description ?? "页面说明待补充。"}
+                        </p>
+                        <small className="page-review-hint">
+                          {p.reviewHint}
+                        </small>
+                        <small>{p.file}</small>
+                        <small>
+                          {p.parentPageId
+                            ? "所属列表：" +
+                              state?.snapshot?.pages.find(
+                                (x) => x.id === p.parentPageId,
+                              )?.title
+                            : p.relationshipEvidence}
+                        </small>
+                        {!!p.relatedPageIds?.length && (
+                          <small>
+                            关联：
+                            {p.relatedPageIds
+                              .map(
+                                (id) =>
+                                  state?.snapshot?.pages.find(
+                                    (x) => x.id === id,
+                                  )?.title,
+                              )
+                              .filter(Boolean)
+                              .join("、")}
+                          </small>
+                        )}
+                        {!!p.unresolvedRoutes?.length && (
+                          <small>
+                            待确认跳转：{p.unresolvedRoutes.join("、")}
+                          </small>
+                        )}
+                        <small>
+                          {version
+                            ? version.approved
+                              ? "已通过"
+                              : "待体验审核"
+                            : "尚未制作"}
+                        </small>
+                      </div>
+                      <div className="page-task-actions">
+                        {version && (
+                          <button onClick={() => setSelected(version.id)}>
+                            {version.id === selected ? "正在查看" : "查看"}
+                          </button>
+                        )}
+                        {workflow.phase === "understand" && (
+                          <button
+                            disabled={
+                              busy ||
+                              running ||
+                              !state?.approvedMemoryHash ||
+                              (!version &&
+                                state?.snapshot?.pages.find(
+                                  (x) => !state?.candidates[x.id],
+                                )?.id !== p.id)
                             }
-                          })
-                        }
-                      >
-                        删除
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                            onClick={() =>
+                              void perform(async () => {
+                                await desktop().sourceProject.generate(
+                                  projectId,
+                                  p.id,
+                                );
+                                await refresh();
+                              })
+                            }
+                          >
+                            {version ? "重制" : "制作"}
+                          </button>
+                        )}
+                        {workflow.phase === "understand" && (
+                          <button
+                            className="text-delete"
+                            disabled={busy || running}
+                            onClick={() =>
+                              void perform(async () => {
+                                const removed =
+                                  await desktop().sourceProject.deletePage(
+                                    projectId,
+                                    p.id,
+                                  );
+                                if (removed) {
+                                  if (
+                                    currentPage?.id === p.id ||
+                                    version?.id === selected
+                                  ) {
+                                    setSelected("");
+                                    setDetails(null);
+                                    await desktop().workbench.hide();
+                                  }
+                                  await refresh();
+                                }
+                              })
+                            }
+                          >
+                            删除
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </section>
+            ))}
           </div>
         </>
       )}
@@ -682,7 +775,8 @@ export function Workbench({
             !state?.snapshot?.pages.length ||
             !state?.snapshot?.pages.every(
               (p) =>
-                versions.find((v) => v.id === state.candidates[p.id])?.approved,
+                versions.find((v) => v.id === state?.candidates[p.id])
+                  ?.approved,
             )
           }
           onClick={() =>

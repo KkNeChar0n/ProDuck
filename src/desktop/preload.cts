@@ -271,10 +271,15 @@ contextBridge.exposeInMainWorld(
         ipcRenderer.invoke("prototypes:details", id, versionId),
       runtimeIssue: (id: string, versionId: string) =>
         ipcRenderer.invoke("prototypes:runtime-issue", id, versionId),
-      loadPrototype: (id: string, versionId: string) =>
-        ipcRenderer.invoke("prototypes:load", id, versionId),
+      loadPrototype: (id: string, versionId: string, route?: string) =>
+        ipcRenderer.invoke("prototypes:load", id, versionId, route),
       showPrototype: (id: string, bounds: unknown, camera?: unknown) =>
         ipcRenderer.invoke("prototypes:show", id, bounds, camera),
+      onRoute: (callback: (route: string) => void) => {
+        const listener = (_event: unknown, route: string) => callback(route);
+        ipcRenderer.on("prototype:route", listener);
+        return () => ipcRenderer.removeListener("prototype:route", listener);
+      },
       onCanvasGesture: (callback: (gesture: unknown) => void) => {
         const listener = (_event: unknown, gesture: unknown) =>
           callback(gesture);

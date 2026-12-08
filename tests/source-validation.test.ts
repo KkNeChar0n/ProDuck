@@ -217,3 +217,34 @@ test("two unsuccessful repairs preserve failed evidence and block approval", asy
     f.close();
   }
 });
+
+test("module queue blocks create before list without asking model", async () => {
+  const f = fixture();
+  try {
+    writeFileSync(
+      join(f.input, "src/views/OrderCreate.vue"),
+      "<template><h1>新增订单</h1></template>",
+    );
+    writeFileSync(
+      join(f.input, "src/views/OrderMgmt.vue"),
+      "<template><h1>订单管理</h1></template>",
+    );
+    const state = f.source.import(f.id, f.input);
+    f.source.approveMemory(f.id, "确认模块顺序");
+    let calls = 0;
+    (f.source as any).ask = async () => {
+      calls++;
+      throw new Error("must not call model");
+    };
+    const result = await f.source.generate(
+      f.id,
+      state.snapshot!.pages.find((p) => p.file.endsWith("OrderCreate.vue"))!.id,
+    );
+    assert.equal(result.task?.state, "failed");
+    assert.match(result.task!.message, /请先制作/);
+    assert.equal(calls, 0);
+    assert.deepEqual(result.candidates, {});
+  } finally {
+    f.close();
+  }
+});

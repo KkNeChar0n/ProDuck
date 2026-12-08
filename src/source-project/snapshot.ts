@@ -16,16 +16,9 @@ import { join, extname, relative } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { atomicWrite, projectPath } from "../projects/storage.js";
 
-export interface SourcePage {
-  id: string;
-  file: string;
-  title: string;
-  description?: string;
-  reviewHint?: string;
-  route: string;
-  kind?: "gate";
-  gateProp?: string;
-}
+import type { SourcePage } from "../contracts/source-project.js";
+export type { SourcePage } from "../contracts/source-project.js";
+import { organizePages, relationshipVersion } from "./page-relationships.js";
 export interface SourceSnapshot {
   id: string;
   name: string;
@@ -33,6 +26,7 @@ export interface SourceSnapshot {
   root: string;
   files: { path: string; hash: string; bytes: number }[];
   pages: SourcePage[];
+  relationshipVersion?: number;
   styles: string[];
   layout?: string;
   warnings: string[];
@@ -185,6 +179,10 @@ export function importSource(
         readFileSync(projectPath(target, file), "utf8"),
       ),
     );
+    result.pages = organizePages(result.pages, result.files, (file) =>
+      readFileSync(projectPath(target, file), "utf8"),
+    );
+    result.relationshipVersion = relationshipVersion;
     atomicWrite(
       projectPath(target, "manifest.json"),
       JSON.stringify(result, null, 2),

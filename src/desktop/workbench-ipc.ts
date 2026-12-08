@@ -655,7 +655,7 @@ export function registerWorkbenchIpc(
   });
   ipcMain.handle(
     "prototypes:load",
-    async (e, id: string, versionId: string) => {
+    async (e, id: string, versionId: string, route?: string) => {
       trusted(e, id);
       const sequence = ++previewLoadSequence;
       const html = await sourceProject.previewHtml(id, versionId);
@@ -672,6 +672,13 @@ export function registerWorkbenchIpc(
         throw error;
       }
       if (sequence !== previewLoadSequence) return null;
+      if (
+        typeof route === "string" &&
+        route.length <= 2000 &&
+        route.startsWith("/") &&
+        !route.startsWith("//")
+      )
+        await preview.routeContext(route);
       const saved = versions.details(id, versionId)?.state;
       return saved ? preview.restoreState(saved) : null;
     },

@@ -2143,3 +2143,27 @@ button.talk-trigger {
   overflow: auto;
   margin: 10px 0;
 }
+.source-module {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--line, #ddd9cc);
+  border-radius: 10px;
+  background: #faf9f3;
+}
+.source-module h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.source-module h3 small {
+  font-weight: normal;
+  color: #777;
+}
+.source-module > .muted {
+  font-size: 11px;
+  margin: 6px 0 10px;
+}
+.source-module .source-page {
+  margin-left: 8px;
+  border-left: 2px solid #d8ddce;
+  padding-left: 10px;
+}

@@ -33,11 +33,11 @@ writeFileSync(
   join(input, "public/logo.svg"),
   '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="18" fill="#aacc88"/></svg>',
 );
-const page = `<template><section><h1>客户管理</h1><button id="add" @click="open=true">新建客户</button><p v-for="item in items" :key="item.id">{{item.name}}</p><dialog :open="open"><label>名称<input id="name" v-model="name"></label><button id="save" @click="save">保存</button><button @click="open=false">取消</button></dialog><form id="offline-form" @submit.prevent="advance"><input id="offline-email" type="email" required v-model="offlineEmail"><button id="offline-next">下一步</button></form><p id="offline-error">{{offlineError}}</p><p id="offline-step">{{offlineStep}}</p></section></template><script setup>import {ref,onMounted} from 'vue';import axios from 'axios';import Cookies from 'js-cookie';if(Cookies.get('preview-user')!==undefined)throw new Error('cookie leaked across previews');Cookies.set('preview-user','mock-only');if(Cookies.get('preview-user')!=='mock-only')throw new Error('cookie write failed');Cookies.remove('preview-user');if(Cookies.get('preview-user')!==undefined)throw new Error('cookie remove failed');const offlineEmail=ref(''),offlineError=ref(''),offlineStep=ref(1);async function advance(){if(offlineEmail.value==='blocked@example.com'){offlineError.value='该邮箱不允许提交';return}await axios.post('/offline-submit-not-configured',{email:offlineEmail.value});offlineStep.value=2}const items=ref([]),name=ref(''),open=ref(false);onMounted(async()=>{items.value=(await axios.get('/items')).data});async function save(){items.value.push((await axios.post('/items',{name:name.value})).data);open.value=false}</script><style scoped>h1{font-size:24px}dialog{position:fixed;top:25%;border:1px solid #ccd;border-radius:12px;padding:30px}label{display:block;margin-bottom:20px}</style>`;
+const page = `<template><section><h1>客户管理</h1><button id="to-report" @click="router.push({name:'Reports',query:{from:'customers'}})">查看报表</button><button id="add" @click="open=true">新建客户</button><p v-for="item in items" :key="item.id">{{item.name}}</p><dialog :open="open"><label>名称<input id="name" v-model="name"></label><button id="save" @click="save">保存</button><button @click="open=false">取消</button></dialog><form id="offline-form" @submit.prevent="advance"><input id="offline-email" type="email" required v-model="offlineEmail"><button id="offline-next">下一步</button></form><p id="offline-error">{{offlineError}}</p><p id="offline-step">{{offlineStep}}</p></section></template><script setup>import {useRouter} from 'vue-router';const router=useRouter();import {ref,onMounted} from 'vue';import axios from 'axios';import Cookies from 'js-cookie';if(Cookies.get('preview-user')!==undefined)throw new Error('cookie leaked across previews');Cookies.set('preview-user','mock-only');if(Cookies.get('preview-user')!=='mock-only')throw new Error('cookie write failed');Cookies.remove('preview-user');if(Cookies.get('preview-user')!==undefined)throw new Error('cookie remove failed');const offlineEmail=ref(''),offlineError=ref(''),offlineStep=ref(1);async function advance(){if(offlineEmail.value==='blocked@example.com'){offlineError.value='该邮箱不允许提交';return}await axios.post('/offline-submit-not-configured',{email:offlineEmail.value});offlineStep.value=2}const items=ref([]),name=ref(''),open=ref(false);onMounted(async()=>{items.value=(await axios.get('/items')).data});async function save(){items.value.push((await axios.post('/items',{name:name.value})).data);open.value=false}</script><style scoped>h1{font-size:24px}dialog{position:fixed;top:25%;border:1px solid #ccd;border-radius:12px;padding:30px}label{display:block;margin-bottom:20px}</style>`;
 writeFileSync(join(input, "src/views/Customers.vue"), page);
 writeFileSync(
   join(input, "src/views/Reports.vue"),
-  "<template><h1>报表</h1></template>",
+  "<template><h1>报表</h1><p id=route-from>{{route.query.from}}</p></template><script setup>import {useRoute} from 'vue-router';const route=useRoute()</script>",
 );
 writeFileSync(join(input, "src/.env"), "PRIVATE_FIXTURE=not-imported");
 app.setPath("userData", join(root, "profile"));
@@ -96,7 +96,7 @@ async function wait(check, label = "condition") {
           })
         : prompt.startsWith("根据以下只读源码")
           ? "# 产品理解\n管理客户名单。客户模块支持列表、新建和保存；后端业务规则待确认。"
-          : prompt.startsWith("对源码副本")
+          : prompt.startsWith("对原型副本")
             ? JSON.stringify({
                 patches: [
                   {
@@ -603,6 +603,44 @@ async function wait(check, label = "condition") {
   fail = false;
   result = await invoke("sourceProject.retry", id);
   assert.equal(result.task.state, "succeeded", result.task.message);
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "Array.from(document.querySelectorAll('.source-page')).some(p=>p.textContent.includes('src/views/Reports.vue') && p.textContent.includes('查看'))",
+      ),
+    "reports candidate visible",
+  );
+  await wc.executeJavaScript(
+    "Array.from(document.querySelectorAll('.source-page')).find(p=>p.textContent.includes('src/views/Customers.vue')).querySelector('button').click()",
+  );
+  await wait(
+    () =>
+      preview()?.executeJavaScript("!!document.querySelector('#to-report')"),
+    "list ready for navigation",
+  );
+  assert.equal(
+    await wc.executeJavaScript(
+      "document.querySelectorAll('.source-module').length",
+    ),
+    2,
+    "pages displayed in separate module groups",
+  );
+  const beforeRouteRequests = requestCount;
+  await preview().executeJavaScript(
+    "document.querySelector('#to-report').click()",
+  );
+  await wait(
+    () =>
+      preview()?.executeJavaScript(
+        "document.querySelector('#route-from')?.textContent==='customers'",
+      ),
+    "existing candidate and route query reused",
+  );
+  assert.equal(
+    requestCount,
+    beforeRouteRequests,
+    "navigation does not call model",
+  );
   held = true;
   const pending = invoke("sourceProject.understand", id);
   await wait(

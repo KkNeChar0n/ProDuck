@@ -294,3 +294,13 @@ Object.defineProperty(globalThis, "__produckPreview", {
   value: api,
   writable: false,
 });
+
+window.addEventListener("message", (event) => {
+  if (
+    event.source === window &&
+    event.data?.type === "produck-route" &&
+    typeof event.data.route === "string" &&
+    event.data.route.length <= 2000
+  )
+    ipcRenderer.send("preview:route", event.data.route);
+});

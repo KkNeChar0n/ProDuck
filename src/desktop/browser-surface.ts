@@ -27,6 +27,24 @@ export class PrototypeSurface {
   private dragging = false;
   constructor(private getWindow: () => BrowserWindow | null) {
     ipcMain.on("preview:canvas-gesture", this.gesture);
+    ipcMain.on("preview:route", this.route);
+  }
+  private route = (event: IpcMainEvent, route: unknown) => {
+    if (
+      event.sender !== this.view?.webContents ||
+      event.senderFrame !== this.view.webContents.mainFrame ||
+      typeof route !== "string" ||
+      route.length > 2000 ||
+      !route.startsWith("/") ||
+      route.startsWith("//")
+    )
+      return;
+    this.getWindow()?.webContents.send("prototype:route", route);
+  };
+  async routeContext(route: string) {
+    await this.view?.webContents.executeJavaScript(
+      `window.postMessage({type:'produck-route-context',route:${JSON.stringify(route)}},'*')`,
+    );
   }
   private gesture = (event: IpcMainEvent, input: CanvasGesture) => {
     if (
@@ -67,6 +85,7 @@ export class PrototypeSurface {
     this.close();
     this.detachGuard?.();
     ipcMain.removeListener("preview:canvas-gesture", this.gesture);
+    ipcMain.removeListener("preview:route", this.route);
   }
 
   async load(html: string, viewport?: { width: number; height: number }) {

@@ -1,3 +1,4 @@
+import { productCoreMemory } from "../agent/core-rules.js";
 import {
   ClarificationService,
   clarificationProtocol,
@@ -135,6 +136,7 @@ export class DocumentWorkflow {
       goal,
     };
     try {
+      prompt += "\n" + productCoreMemory;
       if (this.clarifications) {
         const confirmed = await this.clarifications.ensure(
           id,
