@@ -97,7 +97,7 @@ test("malformed readiness and in-generation questions cannot be interpreted as a
   ]);
   await assert.rejects(
     () => f.service.ensure(f.p.id, op, "任务", new AbortController().signal),
-    NeedsInputError,
+    /需求检查未能完成/,
   );
   const r = f.service.list(f.p.id)[0];
   f.service.cancel(f.p.id, r.id);
@@ -144,4 +144,53 @@ test("preflight receives late interaction evidence instead of asking for already
     new AbortController().signal,
   );
   assert.equal(f.service.list(f.p.id)[0].status, "ready");
+});
+
+test("technical requests are not presented as product clarification", async () => {
+  const f = fixture([
+    {
+      status: "needs_input",
+      question: "请提供新增接口地址和请求参数",
+      reason: "需要确认响应格式",
+      options: ["提供接口文档", "解释后端方法"],
+    },
+  ]);
+  await assert.rejects(
+    () =>
+      f.service.ensure(
+        f.p.id,
+        op,
+        "新增前端记录",
+        new AbortController().signal,
+      ),
+    /不需要提供接口/,
+  );
+  const record = f.service.list(f.p.id)[0];
+  assert.equal(record.status, "failed");
+  assert.equal(record.question, undefined);
+});
+test("product questions about API management remain allowed", async () => {
+  const f = fixture([
+    {
+      status: "needs_input",
+      question: "接口管理页面新增成功后返回列表，还是留在详情？",
+      reason: "页面去向未明确",
+      options: ["返回列表", "留在详情"],
+    },
+  ]);
+  await assert.rejects(
+    () =>
+      f.service.ensure(f.p.id, op, "调整页面", new AbortController().signal),
+    NeedsInputError,
+  );
+  assert.equal(f.service.list(f.p.id)[0].status, "pending");
+});
+
+test("execution failure updates the record without inventing a requirement question", async () => {
+  const f = fixture([ready]);
+  await f.service.ensure(f.p.id, op, "前端新增", new AbortController().signal);
+  f.service.failOperation(f.p.id, op, "页面实现未完成");
+  const r = f.service.list(f.p.id)[0];
+  assert.equal(r.status, "failed");
+  assert.equal(r.question, undefined);
 });

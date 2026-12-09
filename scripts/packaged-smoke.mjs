@@ -119,7 +119,26 @@ try {
     `PASS: packaged runtime (${count} files), isolated workspace and unavailable CLI`,
   );
 } finally {
-  if (mounted)
-    spawnSync("/usr/bin/hdiutil", ["detach", mount], { stdio: "inherit" });
-  rmSync(root, { recursive: true, force: true });
+  if (mounted) {
+    const detached = spawnSync("/usr/bin/hdiutil", ["detach", mount], {
+      stdio: "inherit",
+    });
+    mounted = detached.status !== 0;
+  }
+  if (!mounted) {
+    try {
+      rmSync(root, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 300,
+      });
+    } catch (error) {
+      console.warn(
+        "Temporary test directory cleanup failed:",
+        root,
+        error.message,
+      );
+    }
+  }
 }

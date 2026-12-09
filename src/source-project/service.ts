@@ -46,7 +46,7 @@ import {
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 const offlineInteractionRules =
-  "复用源码的布局和组件，原型要能走完用户操作。先保留必填、格式、权限和状态校验，再在外部依赖边界提供具体且确定的本地结果。普通读取、保存和刷新共用相符的示例状态；云资源连接、DNS/CA 验证、短信、支付等关键外部动作，按需在对应表单或弹窗提供原型专用的“模拟验证通过”或结果选择。未勾选时显示该业务实际的校验错误和修正路径（如核对凭据、确认 TXT 生效），保留输入供重试；不要把“请勾选模拟通过”、接口异常、空占位页当作业务反馈。勾选后经原有校验进入实际下一步，用虚构数据填足列表、后续选择和结果反馈。控件只影响对应外部结果，不跳过前置校验。校验通过后触发状态变化；原型全程隔离外部网络，不使用真实凭据。";
+  "复用源码的布局和组件，原型要能走完用户操作。先保留必填、格式、权限和状态校验，再在外部依赖边界提供具体且确定的本地结果。普通读取、新增、编辑、删除和业务内重新查询使用同一份前端临时数据，正常页面跳转后仍可看到本次操作，只有整体刷新才重置；新增必须将用户输入加入列表，不能仅弹“模拟新增，不会产生数据”；云资源连接、DNS/CA 验证、短信、支付等关键外部动作，按需在对应表单或弹窗提供原型专用的“模拟验证通过”或结果选择。未勾选时显示该业务实际的校验错误和修正路径（如核对凭据、确认 TXT 生效），保留输入供重试；不要把“请勾选模拟通过”、接口异常、空占位页当作业务反馈。勾选后经原有校验进入实际下一步，用虚构数据填足列表、后续选择和结果反馈。控件只影响对应外部结果，不跳过前置校验。校验通过后触发状态变化；原型全程隔离外部网络，不使用真实凭据。";
 interface State extends SourceProjectState {
   snapshot: SourceSnapshot | null;
 }
@@ -260,33 +260,17 @@ export class SourceProjectService {
       task.message = "已完成";
       this.clarifications?.finish(id, operation);
     } catch (error) {
-      let issue = error;
-      const message = error instanceof Error ? error.message : String(error);
-      if (
-        this.clarifications &&
-        !(error instanceof NeedsInputError) &&
-        !controller.signal.aborted &&
-        !/请先|不存在|不属于|不匹配|已删除|不允许|已有任务|鉴权|token|凭证|401|403|429|502|503|504|fetch failed|网络|连接中断/i.test(
-          message,
-        )
-      ) {
-        try {
-          this.clarifications.pause(id, operation, {
-            question:
-              "当前实现无法完成预期效果，你希望如何调整目标或补充正确行为？",
-            reason: message,
-            options: ["补充期望行为和示例", "缩小本次修改范围"],
-          });
-        } catch (paused) {
-          issue = paused;
-        }
-      }
+      const issue = error;
+      // Execution failures are not missing product requirements. Only explicit
+      // business clarification may pause for user input.
       task.state = controller.signal.aborted
         ? "cancelled"
         : issue instanceof NeedsInputError
           ? "waiting-input"
           : "failed";
       task.message = issue instanceof Error ? issue.message : String(issue);
+      if (!(issue instanceof NeedsInputError))
+        this.clarifications?.failOperation(id, operation, task.message);
     } finally {
       this.running.delete(id);
       this.save(id, state);
