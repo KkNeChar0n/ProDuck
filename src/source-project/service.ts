@@ -282,6 +282,7 @@ export class SourceProjectService {
     state: State,
     prompt: string,
     signal: AbortSignal,
+    technicalOnly = false,
   ) {
     const operation = this.operation(state);
     const related = state.snapshot?.pages.map((p) => ({
@@ -310,7 +311,7 @@ export class SourceProjectService {
       JSON.stringify(related) +
       "\n" +
       prompt.slice(firstLine + 1);
-    if (this.clarifications) {
+    if (this.clarifications && !technicalOnly) {
       state.task!.message = "正在确认需求与可实现范围";
       this.save(id, state);
       const confirmed = await this.clarifications.ensure(
@@ -333,7 +334,9 @@ export class SourceProjectService {
     }
     for (let attempt = 0; ; attempt++) {
       try {
-        state.task!.message = "需求检查已完成，正在等待模型生成内容";
+        state.task!.message = technicalOnly
+          ? "正在等待模型纠正测试步骤格式"
+          : "需求检查已完成，正在等待模型生成内容";
         state.task!.characters = 0;
         this.save(id, state);
         const request = await this.models.request(id, prompt, signal);
@@ -352,7 +355,7 @@ export class SourceProjectService {
           }
         }
         signal.throwIfAborted();
-        this.clarifications?.inspect(id, operation, text);
+        if (!technicalOnly) this.clarifications?.inspect(id, operation, text);
         return text;
       } catch (error) {
         if (error instanceof NeedsInputError) throw error;
@@ -600,7 +603,9 @@ export class SourceProjectService {
           pageId,
           mocks: this.validateMocks(mockInput),
           scenarios:
-            scenarios === undefined ? undefined : parseScenarios(scenarios),
+            scenarios === undefined
+              ? undefined
+              : await this.prepareScenarios(id, state, () => scenarios, signal),
           overrides: {},
           elements: initial.elements,
           files: initial.files,
@@ -688,6 +693,41 @@ export class SourceProjectService {
           : revision.scenarios,
     };
   }
+  private async prepareScenarios(
+    id: string,
+    state: State,
+    read: () => unknown,
+    signal: AbortSignal,
+    raw = "",
+  ): Promise<PrototypeScenario[]> {
+    let candidate: unknown;
+    let detail = "";
+    for (let attempt = 0; attempt <= 3; attempt++) {
+      signal.throwIfAborted();
+      try {
+        candidate = read();
+        return parseScenarios(candidate);
+      } catch (error) {
+        signal.throwIfAborted();
+        detail = error instanceof Error ? error.message : String(error);
+      }
+      if (attempt === 3) break;
+      state.task!.message = `正在自动纠正测试步骤格式 ${attempt + 1}/3`;
+      this.save(id, state);
+      const text = await this.ask(
+        id,
+        state,
+        `PRODUCK_TEST_PLAN_REPAIR\n仅纠正测试步骤的 JSON 格式，不修改原型代码、模拟数据或业务需求，不向用户提问。保留原测试意图和结果断言，不能删减覆盖来通过检查。只返回 {"scenarios":[...]}。\n${scenarioInstructions}\n格式错误：${detail}\n待纠正用例：${JSON.stringify(candidate) ?? raw.slice(0, 24000)}`,
+        signal,
+        true,
+      );
+      raw = text;
+      read = () => this.json(text).scenarios;
+    }
+    throw new Error(
+      `自检准备失败：测试步骤格式自动纠正 3 次后仍未通过。可重试此任务，无需补充需求。具体原因：${detail}`,
+    );
+  }
   private async checked(
     id: string,
     state: State,
@@ -713,7 +753,13 @@ export class SourceProjectService {
         `PRODUCK_TEST_PLAN\n根据已有原型生成自检用例，仅返回 {"scenarios":[...]}，不要修改业务代码。当前页面 ${page.file}。\n${scenarioInstructions}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 8000)}\n${this.context(id, revision.snapshot, [page.file, ...revision.files], revision.overrides)}`,
         signal,
       );
-      revision.scenarios = parseScenarios(this.json(text).scenarios);
+      revision.scenarios = await this.prepareScenarios(
+        id,
+        state,
+        () => this.json(text).scenarios,
+        signal,
+        text,
+      );
     }
     const history: { attempt: number; errors: string[] }[] = [];
     let lastHtml = "";
@@ -1105,7 +1151,12 @@ export class SourceProjectService {
             scenarios:
               parsed.scenarios === undefined
                 ? revision.scenarios
-                : parseScenarios(parsed.scenarios),
+                : await this.prepareScenarios(
+                    id,
+                    state,
+                    () => parsed.scenarios,
+                    signal,
+                  ),
           },
           signal,
         );

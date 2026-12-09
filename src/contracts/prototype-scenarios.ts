@@ -39,19 +39,28 @@ export function parseScenarios(value: unknown): PrototypeScenario[] {
   if (!Array.isArray(value) || !value.length || value.length > 10)
     throw new Error("请提供 1–10 个完整交互测试场景");
   const names = new Set<string>();
-  for (const scenario of value) {
+  for (const [index, scenario] of value.entries()) {
+    const prefix = `第 ${index + 1} 个测试场景：`;
+    if (!scenario || typeof scenario !== "object")
+      throw new Error(prefix + "必须为对象");
     if (
-      !scenario ||
       typeof scenario.name !== "string" ||
       !scenario.name.trim() ||
-      scenario.name.length > 120 ||
-      names.has(scenario.name) ||
-      !["data", "validation", "flow"].includes(scenario.purpose) ||
+      scenario.name.length > 120
+    )
+      throw new Error(prefix + "name 必须为 1–120 字的场景名称");
+    if (names.has(scenario.name))
+      throw new Error(prefix + "name 重复，请使用唯一名称");
+    if (!["data", "validation", "flow"].includes(scenario.purpose))
+      throw new Error(
+        prefix + "purpose 只能是 data、validation 或 flow 中的一个",
+      );
+    if (
       !Array.isArray(scenario.steps) ||
       !scenario.steps.length ||
       scenario.steps.length > 24
     )
-      throw new Error("交互测试场景格式不正确");
+      throw new Error(prefix + "steps 必须包含 1–24 个步骤");
     names.add(scenario.name);
     for (const s of scenario.steps) {
       if (!s || !actions.has(s.action))
@@ -122,6 +131,7 @@ export function parseScenarios(value: unknown): PrototypeScenario[] {
   }));
 }
 export const scenarioInstructions = `必须提供 scenarios 数组，每项 {"name":"具体业务场景","purpose":"data|validation|flow","steps":[{"action":"动作","selector":"实际 DOM CSS 选择器","value":"示例值或预期文本","min":数量,"checked":布尔值}]}。
+scenarios 包含 1–10 个场景；name 为 1–120 字且不重复，purpose 必须是 data、validation、flow 三者之一（不是带竖线的字符串）；steps 包含 1–24 步，最后一步必须是 expect 断言。selector 最长 500 字；value 为字符串、最长 2000 字，除 fill 外不得为空；min 为 1–1000 的整数，checked 为布尔值。
 动作只允许 click/fill/select/check/expect-visible/expect-hidden/expect-text/expect-value/expect-count/expect-invalid/expect-route。expect-text 为包含文本，expect-count 为至少 min 个元素，expect-invalid 为原生表单校验失败，expect-route 的 value 为实际本地路由。禁止脚本、伪选择器、body 存在等敷衍断言。
 每个场景独立从初始页开始；至少一个 data 场景检查真实可见的示例行/选项/字段内容。每个主要操作（新增、编辑、查询、下一步、保存/提交、详情等实际存在的入口）都要有 flow 场景，填写合理数据、执行操作，并断言新记录、值改变、成功提示或正确下一步。flow 必须验证一个初始页尚未满足的结果，不能只检查原本就显示的标题。必填/格式规则用 validation 场景测试错误输入被阻止并显示反馈。跨页使用 expect-route，目标页另行自检。不要为不存在的功能造用例。
 原型默认提供有代表性的虚构示例数据：有列表时至少 3 条可区分记录、覆盖现有主要状态；下拉框有可选项、关联详情一致；新增/编辑成功后本地状态更新，搜索和筛选可观察。新增场景必须填写一个可识别的新值，并验证该记录在列表中出现及后续详情/编辑内容一致；不能只验证“模拟成功”提示。记录在同次演示的页面切换中保留，整体刷新恢复初始演示数据，不向真实后台写入。不能使用真实隐私数据或把空数据当成演示完成。`;

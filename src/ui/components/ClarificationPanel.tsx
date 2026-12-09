@@ -32,7 +32,7 @@ function Question({
       <strong>
         {record.status === "pending"
           ? "需要你确认，任务已暂停"
-          : "需求检查未完成"}
+          : "任务执行未完成"}
       </strong>
       {record.status === "pending" && q ? (
         <form
@@ -114,7 +114,7 @@ function Question({
                 )
               }
             >
-              重新检查并继续
+              重试并继续
             </button>
             <button
               disabled={busy}

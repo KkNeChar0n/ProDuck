@@ -312,3 +312,120 @@ test("interaction scenarios persist and self repair cannot replace them to bypas
     f.close();
   }
 });
+
+test("malformed scenarios repair locally without losing generated code or mocks", async () => {
+  const f = fixture();
+  let repairs = 0;
+  const scenarios = [
+    {
+      name: "演示数据",
+      purpose: "data",
+      steps: [{ action: "expect-text", selector: "h1", value: "FIXED_TEXT" }],
+    },
+  ];
+  try {
+    (f.source as any).ask = async (
+      _id: string,
+      _state: unknown,
+      prompt: string,
+    ) => {
+      if (prompt.startsWith("PRODUCK_TEST_PLAN_REPAIR")) {
+        repairs++;
+        assert.match(prompt, /purpose 只能是/);
+        return JSON.stringify({ scenarios });
+      }
+      return JSON.stringify({
+        responses: [],
+        patches: [
+          {
+            path: "src/views/Items.vue",
+            before: "BUG_TEXT",
+            after: "FIXED_TEXT",
+          },
+        ],
+        scenarios: [{ ...scenarios[0], purpose: "interaction" }],
+      });
+    };
+    const page = f.source.state(f.id).snapshot!.pages[0];
+    const result = await f.source.generate(f.id, page.id);
+    assert.equal(result.task?.state, "succeeded", result.task?.message);
+    assert.equal(repairs, 1);
+    const revision = f.source.revision(f.id, result.candidates[page.id]);
+    assert.deepEqual(JSON.parse(JSON.stringify(revision.scenarios)), scenarios);
+    assert.match(revision.overrides[page.file], /FIXED_TEXT/);
+    assert.deepEqual(revision.mocks, { responses: [] });
+  } finally {
+    f.close();
+  }
+});
+
+test("scenario format repair stops after three retries without publishing a candidate", async () => {
+  const f = fixture();
+  let repairs = 0;
+  try {
+    (f.source as any).ask = async (
+      _id: string,
+      _state: unknown,
+      prompt: string,
+    ) => {
+      if (prompt.startsWith("PRODUCK_TEST_PLAN_REPAIR")) {
+        repairs++;
+        return "invalid json";
+      }
+      return JSON.stringify({ responses: [], scenarios: [{ name: "bad" }] });
+    };
+    const result = await f.source.generate(
+      f.id,
+      f.source.state(f.id).snapshot!.pages[0].id,
+    );
+    assert.equal(result.task?.state, "failed");
+    assert.match(result.task!.message, /自检准备失败.*3 次.*无需补充需求/);
+    assert.equal(repairs, 3);
+    assert.deepEqual(result.candidates, {});
+  } finally {
+    f.close();
+  }
+});
+
+test("scenario preparation recovers malformed JSON and honors cancellation", async () => {
+  const f = fixture();
+  try {
+    const state = { ...f.source.state(f.id), task: { state: "running" } };
+    const controller = new AbortController();
+    const scenarios = [
+      {
+        name: "数据",
+        purpose: "data",
+        steps: [{ action: "expect-count", selector: "li", min: 3 }],
+      },
+    ];
+    (f.source as any).ask = async () => JSON.stringify({ scenarios });
+    const result = await (f.source as any).prepareScenarios(
+      f.id,
+      state,
+      () => {
+        throw new Error("invalid JSON");
+      },
+      controller.signal,
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(result)), scenarios);
+    let calls = 0;
+    (f.source as any).ask = async () => {
+      calls++;
+      controller.abort();
+      return JSON.stringify({ scenarios });
+    };
+    await assert.rejects(
+      (f.source as any).prepareScenarios(
+        f.id,
+        state,
+        () => [],
+        controller.signal,
+      ),
+      /abort/i,
+    );
+    assert.equal(calls, 1);
+  } finally {
+    f.close();
+  }
+});
