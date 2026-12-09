@@ -2180,3 +2180,11 @@ button.talk-trigger {
 .page-review-section[data-approved="true"] > h3 {
   color: #777d72;
 }
+.source-task.is-running {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: #f5f4e9;
+  border: 1px solid #b8c4ac;
+  box-shadow: 0 3px 10px #25352915;
+}

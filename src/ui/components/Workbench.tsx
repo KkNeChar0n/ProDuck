@@ -76,6 +76,36 @@ export function Workbench({
   );
   const current = versions.find((v) => v.id === selected),
     running = state?.task?.state === "running";
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
+  const lockReason = running
+    ? "当前有任务正在执行；需要进行其他操作时，请先点击上方“停止”。"
+    : busy
+      ? "正在处理上一项操作，请稍候。"
+      : "";
+  const frozen = Object.values(workflow.baseline?.candidates ?? {}).includes(
+    selected,
+  );
+  const selfCheckReason =
+    lockReason ||
+    (frozen ? "这是已固定的现状基线，请进入正式迭代后在副本中自检。" : "");
+  const approvalReason =
+    lockReason ||
+    (!ready
+      ? "正在加载原型。"
+      : current?.approved
+        ? "当前页已通过。"
+        : runtimeIssue
+          ? "请先修复原型运行异常。"
+          : details?.sourceProject &&
+              (details.selfValidation?.status !== "passed" ||
+                !details.selfValidation.scenarioCount)
+            ? "请先点击“重新自检并修复”，完成交互检查后才能通过。"
+            : "");
   const togglePicker = useCallback(async () => {
     await desktop().workbench.selectionMode(projectId, !picking);
     setPicking(!picking);
@@ -350,6 +380,84 @@ export function Workbench({
           </button>
         </div>
       )}
+      {state?.task &&
+        (running ||
+          (step === "understand" && state.task.action === "understand") ||
+          (["draw", "iterate"].includes(step) &&
+            state.task.action !== "understand")) && (
+          <div
+            className={`source-task ${running ? "is-running" : ""}`}
+            role="status"
+          >
+            <strong>
+              {running
+                ? "正在处理"
+                : state.task.state === "succeeded"
+                  ? ["draw", "iterate"].includes(step)
+                    ? runtimeIssue
+                      ? "原型运行异常"
+                      : "原型已生成，待体验审核"
+                    : "任务完成"
+                  : state.task.state === "waiting-input"
+                    ? "等待你的回答"
+                    : state.task.state === "cancelled"
+                      ? "已停止"
+                      : "未完成"}
+            </strong>
+            <p>
+              {["draw", "iterate"].includes(step) &&
+              state.task.state === "succeeded"
+                ? runtimeIssue
+                  ? "生成完成，但页面运行失败，请先处理上方错误。"
+                  : "请确认页面可正常操作后再通过审核。"
+                : state.task.message}
+            </p>
+            {running && (
+              <small>
+                {state.task.characters
+                  ? `模型已输出 ${state.task.characters.toLocaleString()} 字符`
+                  : "尚未收到模型输出"}{" "}
+                · 已用时{" "}
+                {Math.max(
+                  0,
+                  Math.floor((now - Date.parse(state.task.startedAt)) / 1000),
+                )}{" "}
+                秒
+              </small>
+            )}
+            {running ? (
+              <button
+                onClick={() =>
+                  void perform(async () => {
+                    await desktop().sourceProject.cancel(projectId);
+                    await refresh();
+                  })
+                }
+              >
+                停止
+              </button>
+            ) : (
+              ["failed", "cancelled"].includes(state.task.state) && (
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    void perform(async () => {
+                      await desktop().sourceProject.retry(projectId);
+                      await refresh();
+                    })
+                  }
+                >
+                  重试此任务
+                </button>
+              )
+            )}
+          </div>
+        )}
+      {busy && !running && (
+        <p className="notice" role="status">
+          正在处理上一项操作，完成后恢复按钮。
+        </p>
+      )}
       {step === "sources" && (
         <>
           <ProjectSources projectId={projectId} />
@@ -583,13 +691,8 @@ export function Workbench({
                 </details>
               )}
               <button
-                disabled={
-                  busy ||
-                  running ||
-                  Object.values(workflow.baseline?.candidates ?? {}).includes(
-                    selected,
-                  )
-                }
+                disabled={!!selfCheckReason}
+                title={selfCheckReason || "运行交互检查并修复"}
                 onClick={() =>
                   void perform(async () => {
                     await desktop().sourceProject.validate(projectId, selected);
@@ -599,6 +702,7 @@ export function Workbench({
               >
                 重新自检并修复
               </button>
+              {selfCheckReason && <p className="muted">{selfCheckReason}</p>}
             </section>
           )}
           {selected && current && !details?.bundle && (
@@ -616,15 +720,8 @@ export function Workbench({
               </p>
               <button
                 className="primary"
-                disabled={
-                  !ready ||
-                  busy ||
-                  running ||
-                  current.approved ||
-                  (details?.sourceProject &&
-                    details.selfValidation?.status !== "passed") ||
-                  !!runtimeIssue
-                }
+                disabled={!!approvalReason}
+                title={approvalReason || "通过当前页面"}
                 onClick={() =>
                   void perform(async () => {
                     await desktop().workbench.approve(projectId, selected);
@@ -634,8 +731,8 @@ export function Workbench({
               >
                 {current.approved ? "当前页已通过" : "通过当前页"}
               </button>
-              {runtimeIssue && (
-                <small>请先处理原型运行异常，再通过审核。</small>
+              {!current.approved && approvalReason && (
+                <small>{approvalReason}</small>
               )}
             </section>
           )}
@@ -852,67 +949,6 @@ export function Workbench({
           onDocuments={onDocuments}
         />
       )}
-      {state?.task &&
-        ((step === "understand" && state.task.action === "understand") ||
-          (["draw", "iterate"].includes(step) &&
-            state.task.action !== "understand")) && (
-          <div className="source-task" role="status">
-            <strong>
-              {running
-                ? "正在处理"
-                : state.task.state === "succeeded"
-                  ? ["draw", "iterate"].includes(step)
-                    ? runtimeIssue
-                      ? "原型运行异常"
-                      : "原型已生成，待体验审核"
-                    : "任务完成"
-                  : state.task.state === "waiting-input"
-                    ? "等待你的回答"
-                    : state.task.state === "cancelled"
-                      ? "已停止"
-                      : "未完成"}
-            </strong>
-            <p>
-              {["draw", "iterate"].includes(step) &&
-              state.task.state === "succeeded"
-                ? runtimeIssue
-                  ? "生成完成，但页面运行失败，请先处理上方错误。"
-                  : "请确认页面可正常操作后再通过审核。"
-                : state.task.message}
-            </p>
-            {running && (
-              <small>
-                模型已输出 {state.task.characters.toLocaleString()} 字符
-              </small>
-            )}
-            {running ? (
-              <button
-                onClick={() =>
-                  void perform(async () => {
-                    await desktop().sourceProject.cancel(projectId);
-                    await refresh();
-                  })
-                }
-              >
-                停止
-              </button>
-            ) : (
-              ["failed", "cancelled"].includes(state.task.state) && (
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    void perform(async () => {
-                      await desktop().sourceProject.retry(projectId);
-                      await refresh();
-                    })
-                  }
-                >
-                  重试此任务
-                </button>
-              )
-            )}
-          </div>
-        )}
       {["draw", "iterate"].includes(step) && selected && (
         <details className="source-version-tools">
           <summary>

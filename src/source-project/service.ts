@@ -333,6 +333,9 @@ export class SourceProjectService {
     }
     for (let attempt = 0; ; attempt++) {
       try {
+        state.task!.message = "需求检查已完成，正在等待模型生成内容";
+        state.task!.characters = 0;
+        this.save(id, state);
         const request = await this.models.request(id, prompt, signal);
         request.maxTokens = 8192;
         let text = "",
@@ -342,6 +345,7 @@ export class SourceProjectService {
           text += chunk;
           if (text.length > 150000) throw new Error("模型输出超出限制");
           state.task!.characters = text.length;
+          state.task!.message = "正在接收模型生成内容";
           if (Date.now() - last > 500) {
             this.save(id, state);
             last = Date.now();

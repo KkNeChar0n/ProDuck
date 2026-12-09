@@ -729,7 +729,26 @@ async function wait(check, label = "condition") {
     async () =>
       (await invoke("sourceProject.state", id)).task.state === "running",
   );
-  await invoke("sourceProject.cancel", id);
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "!!document.querySelector('.source-task.is-running button:not(:disabled)')",
+      ),
+    "running task has an available stop button across stages",
+  );
+  assert(
+    await wc.executeJavaScript(
+      "getComputedStyle(document.querySelector('.source-task.is-running')).position==='sticky' && document.querySelector('.source-task').textContent.includes('已用时')",
+    ),
+  );
+  assert(
+    await wc.executeJavaScript(
+      "document.querySelector('.prototype-self-check button').disabled && document.querySelector('.prototype-self-check').textContent.includes('当前有任务正在执行')",
+    ),
+  );
+  await wc.executeJavaScript(
+    "document.querySelector('.source-task.is-running button').click()",
+  );
   result = await pending;
   assert.equal(result.task.state, "cancelled");
   held = false;
