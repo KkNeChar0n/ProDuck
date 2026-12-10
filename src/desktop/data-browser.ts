@@ -118,53 +118,105 @@ export class DataBrowser {
     private executable = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   ) {}
   get available() {
-    return !!this.child && !!this.port;
+    return !!this.port;
   }
   async open(url: string) {
     const valid = safeDataUrl(url);
     this.origin = new URL(valid).origin;
     if (!existsSync(this.executable))
       throw new Error("未找到 Chrome，请安装 Google Chrome 后再采集数据");
-    if (!this.child) {
-      mkdirSync(this.profile, { recursive: true });
-      const portFile = join(this.profile, "DevToolsActivePort");
-      rmSync(portFile, { force: true });
-      this.child = spawn(
-        this.executable,
-        [
-          `--user-data-dir=${this.profile}`,
-          "--remote-debugging-port=0",
-          "--no-first-run",
-          "--no-default-browser-check",
-          valid,
-        ],
-        { stdio: "ignore" },
-      );
-      let failure = "";
-      this.child.on("error", (error) => {
-        failure = error.message;
+    await this.disconnect();
+    mkdirSync(this.profile, { recursive: true });
+    const portFile = join(this.profile, "DevToolsActivePort");
+    if (await this.reconnect(portFile)) {
+      // Keep the current page and login state when reconnecting after an app restart.
+      const response = await fetch(`http://127.0.0.1:${this.port}/json/list`, {
+        signal: AbortSignal.timeout(2000),
       });
-      this.child.on("exit", (code, signal) => {
-        failure = `Chrome 已退出（${signal || code}）`;
-        this.child = undefined;
-        this.port = undefined;
-      });
-      for (let i = 0; i < 200 && !existsSync(portFile) && !failure; i++)
-        await sleep(100);
-      if (failure || !existsSync(portFile)) {
-        this.child?.kill();
-        this.child = undefined;
-        throw new Error(
-          `无法启动独立 Chrome 数据浏览器：${failure || "20 秒内未就绪，请重试"}`,
-        );
-      }
-      this.port = Number(readFileSync(portFile, "utf8").split("\n")[0]);
-    } else
-      await fetch(
+      const tabs = (await response.json()) as { type: string; url: string }[];
+      if (
+        tabs.some((t) => {
+          try {
+            return t.type === "page" && new URL(t.url).origin === this.origin;
+          } catch {
+            return false;
+          }
+        })
+      )
+        return;
+      const opened = await fetch(
         `http://127.0.0.1:${this.port}/json/new?${encodeURIComponent(valid)}`,
-        { method: "PUT" },
+        { method: "PUT", signal: AbortSignal.timeout(3000) },
       );
+      if (!opened.ok) throw new Error("无法打开参考页面，请重试");
+      return;
+    }
+    this.port = undefined;
+    rmSync(portFile, { force: true });
+    const child = spawn(
+      this.executable,
+      [
+        `--user-data-dir=${this.profile}`,
+        "--remote-debugging-port=0",
+        "--no-first-run",
+        "--no-default-browser-check",
+        valid,
+      ],
+      { stdio: "ignore" },
+    );
+    this.child = child;
+    let failure = "";
+    child.on("error", (error) => {
+      failure = error.message;
+    });
+    child.on("exit", (code, signal) => {
+      failure =
+        code === 0
+          ? "参考 Chrome 窗口仍在，但连接记录已丢失。请关闭 Produck 打开的独立 Chrome 窗口，再点「打开参考 Chrome」。无需清除登录资料。"
+          : `Chrome 启动进程退出（${signal || code}），请重新打开参考 Chrome`;
+      if (this.child === child) this.child = undefined;
+    });
+    for (let i = 0; i < 200; i++) {
+      if (await this.reconnect(portFile)) return;
+      if (failure) break;
+      await sleep(100);
+    }
+    if (this.child === child) {
+      child.kill();
+      this.child = undefined;
+    }
+    throw new Error(failure || "20 秒内未连接到参考 Chrome，请重试");
   }
+  private async reconnect(portFile: string) {
+    try {
+      const [rawPort, browserPath] = readFileSync(portFile, "utf8")
+        .trim()
+        .split("\n");
+      const port = Number(rawPort);
+      if (
+        !Number.isInteger(port) ||
+        port < 1 ||
+        port > 65535 ||
+        !browserPath?.startsWith("/devtools/browser/")
+      )
+        return false;
+      const response = await fetch(`http://127.0.0.1:${port}/json/version`, {
+        signal: AbortSignal.timeout(1000),
+      });
+      if (!response.ok) return false;
+      const info = (await response.json()) as { webSocketDebuggerUrl?: string };
+      if (
+        !info.webSocketDebuggerUrl ||
+        new URL(info.webSocketDebuggerUrl).pathname !== browserPath
+      )
+        return false;
+      this.port = port;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async connect() {
     if (!this.port) throw new Error("请先打开数据浏览器并手动登录");
     const tabs = (await (

@@ -31,6 +31,23 @@ app.on("window-all-closed", () => {});
       "PNG",
     );
     console.log("PASS Chrome visible text, layout and PNG reference capture");
+    await browser.disconnect();
+    const reattached = new DataBrowser(join(root, "chrome"));
+    await reattached.open("http://127.0.0.1:" + server.address().port + "/");
+    await reattached.connect();
+    const restored = await reattached.visual(new AbortController().signal);
+    assert(restored.sample.url.endsWith("/items"));
+    await reattached.disconnect();
+    reattached.close();
+    await browser.connect();
+    assert(
+      (await browser.sample(new AbortController().signal)).url.endsWith(
+        "/items",
+      ),
+    );
+    console.log(
+      "PASS existing Chrome reconnect preserves current page and survives borrowed connection close",
+    );
     const { ReferenceController } = await load(
       "desktop/reference-controller.js",
     );
