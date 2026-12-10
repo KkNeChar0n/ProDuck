@@ -49,7 +49,7 @@ import {
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 const offlineInteractionRules =
-  "复用源码的布局和组件，原型要能走完用户操作。先保留必填、格式、权限和状态校验，再在外部依赖边界提供具体且确定的本地结果。普通读取、新增、编辑、删除和业务内重新查询使用同一份前端临时数据，正常页面跳转后仍可看到本次操作，只有整体刷新才重置；新增必须将用户输入加入列表，不能仅弹“模拟新增，不会产生数据”；云资源连接、DNS/CA 验证、短信、支付等关键外部动作，按需在对应表单或弹窗提供原型专用的“模拟验证通过”或结果选择。未勾选时显示该业务实际的校验错误和修正路径（如核对凭据、确认 TXT 生效），保留输入供重试；不要把“请勾选模拟通过”、接口异常、空占位页当作业务反馈。勾选后经原有校验进入实际下一步，用虚构数据填足列表、后续选择和结果反馈。控件只影响对应外部结果，不跳过前置校验。校验通过后触发状态变化；原型全程隔离外部网络，不使用真实凭据。";
+  "复用源码的布局和组件，原型要能走完用户操作。保留业务表单的必填、格式和状态校验；公共实名/登录前置条件在普通页默认已完成，使用虚构身份与可操作权限，独立拦截页才测试完整认证。不能只删弹窗而让按钮继续被前置条件拦住。普通读取、新增、编辑、删除和业务内重新查询使用同一份前端临时数据，正常页面跳转后仍可看到本次操作，只有整体刷新才重置；新增必须将用户输入加入列表，不能仅弹“模拟新增，不会产生数据”；云资源连接、DNS/CA 验证、短信、支付等关键外部动作，按需在对应表单或弹窗提供原型专用的“模拟验证通过”或结果选择。未勾选时显示该业务实际的校验错误和修正路径（如核对凭据、确认 TXT 生效），保留输入供重试；不要把“请勾选模拟通过”、接口异常、空占位页当作业务反馈。勾选后经原有校验进入实际下一步，用虚构数据填足列表、后续选择和结果反馈。控件只影响对应外部结果，不跳过前置校验。校验通过后触发状态变化；原型全程隔离外部网络，不使用真实凭据。";
 interface State extends SourceProjectState {
   snapshot: SourceSnapshot | null;
 }
@@ -540,6 +540,16 @@ export class SourceProjectService {
           Object.values(v[key]!).some((x) => typeof x !== "string"))
       )
         throw new Error("模拟存储值必须为字符串");
+    if (
+      v.stores &&
+      (typeof v.stores !== "object" ||
+        Array.isArray(v.stores) ||
+        Object.values(v.stores).some(
+          (state) =>
+            !state || typeof state !== "object" || Array.isArray(state),
+        ))
+    )
+      throw new Error("演示身份状态必须为 storeId 到状态对象的映射");
     createOfflineApi(v.responses, v.demo);
     return v;
   }
@@ -785,6 +795,64 @@ export class SourceProjectService {
   ) {
     let revision = { ...input };
     let planError = "";
+    const page = revision.snapshot.pages.find((p) => p.id === revision.pageId)!;
+    const pageSource =
+      revision.overrides[page.file] ??
+      readFileSync(
+        projectPath(
+          snapshotDirectory(
+            this.projects.context(id).workspace,
+            revision.snapshot,
+          ),
+          page.file,
+        ),
+        "utf8",
+      );
+    const listPage =
+      page.role === "列表" ||
+      /<table\b|<DataTable\b|useTableQuery\s*\(/.test(pageSource);
+    const arrays = (value: unknown): unknown[][] =>
+      Array.isArray(value)
+        ? [value]
+        : value && typeof value === "object"
+          ? Object.values(value).flatMap(arrays)
+          : [];
+    const hasRecords = (mocks: SourceMocks) =>
+      mocks.demo?.entities.some((e) => e.rows.length >= 3) ||
+      mocks.responses.some((r) =>
+        arrays(r.data).some(
+          (a) => a.length >= 3 && a.every((v) => v && typeof v === "object"),
+        ),
+      );
+    if (
+      maxRepairs > 0 &&
+      page.kind !== "gate" &&
+      listPage &&
+      !hasRecords(revision.mocks)
+    ) {
+      for (
+        let attempt = 0;
+        attempt < 3 && !hasRecords(revision.mocks);
+        attempt++
+      ) {
+        signal.throwIfAborted();
+        state.task!.message = `正在准备至少 3 条可操作的演示记录 ${attempt + 1}/3`;
+        this.save(id, state);
+        try {
+          const text = await this.ask(
+            id,
+            state,
+            `PRODUCK_PREPARE_DEMO\n当前是演示环境准备阶段，不是需求问询。列表缺少至少3条可区分的虚构记录。请先补齐列表、关联详情、可用操作权限和已完成公共实名/登录的身份状态，修复已有“仅预览不保存”分支，保留表单必填/格式校验。只返回 {"patches":[],"mocks":完整模拟配置}，允许精确补丁修改当前原型，不能只写测试或说明。数据必须接入当前页面真正读取的位置；新增/编辑/删除写入同一仓库。\n${offlineInteractionRules}\n${demoInstructions}\n页面：${page.file}\n当前模拟配置：${JSON.stringify(revision.mocks)}\n${this.context(id, revision.snapshot, [page.file, ...revision.files.filter((file) => /useDataPermission|useTableQuery|\/api\/|\/stores\//.test(file)), ...revision.files], revision.overrides)}`,
+            signal,
+            "repair",
+          );
+          revision = this.patches(id, revision, this.json(text));
+        } catch (error) {
+          signal.throwIfAborted();
+          planError = error instanceof Error ? error.message : String(error);
+        }
+      }
+    }
     if (
       this.validator &&
       this.clarifications &&
@@ -910,7 +978,7 @@ export class SourceProjectService {
         const text = await this.ask(
           id,
           state,
-          `PRODUCK_SELF_REPAIR\n修复离线原型的运行或交互错误。仅返回 JSON {"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}],"mocks":可选完整模拟数据}。只允许已提供源码。不得删除或降低已有测试用例的要求来通过检查；可通过 scenarios 补充缺失的测试场景（已有同名场景保持原样），并修复原型代码和模拟数据。不得删除业务页面主体或关闭错误检测来通过检查；保留认证等前置流程、入口和状态判断。\n${offlineInteractionRules}\n${demoInstructions}\n${scenarioInstructions}\n必须满足的测试用例：${JSON.stringify(revision.scenarios)}\n错误：${JSON.stringify(revision.selfValidation)}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 12000)}\n${this.context(id, revision.snapshot, [revision.snapshot.pages.find((p) => p.id === revision.pageId)!.file, ...revision.files], revision.overrides)}`,
+          `PRODUCK_SELF_REPAIR\n修复离线原型的运行或交互错误。仅返回 JSON {"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}],"mocks":可选完整模拟数据}。只允许已提供源码。不得删除或降低已有测试用例的要求来通过检查；可通过 scenarios 补充缺失的测试场景（已有同名场景保持原样），并修复原型代码和模拟数据。不得删除业务页面主体或关闭错误检测来通过检查；普通业务页使用已完成认证的演示状态，并同步满足相关按钮与数据权限；认证完整流程仅在独立拦截页保留。不能仅隐藏弹窗。\n${offlineInteractionRules}\n${demoInstructions}\n${scenarioInstructions}\n必须满足的测试用例：${JSON.stringify(revision.scenarios)}\n错误：${JSON.stringify(revision.selfValidation)}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 12000)}\n${this.context(id, revision.snapshot, [revision.snapshot.pages.find((p) => p.id === revision.pageId)!.file, ...revision.files], revision.overrides)}`,
           signal,
           "repair",
         );

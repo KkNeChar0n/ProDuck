@@ -34,13 +34,17 @@ function executeStep(step: ScenarioStep) {
   if (step.action === "expect-hidden")
     return { ok: !nodes.some(visible), detail: "元素应隐藏或不存在" };
   const matches = nodes.filter(visible);
+  if (step.action === "expect-visible")
+    return {
+      ok: matches.length > 0,
+      detail: `匹配 ${matches.length} 个可见元素`,
+    };
   if (matches.length !== 1)
     return {
       ok: false,
       detail: `选择器应唯一定位可见元素，实际 ${matches.length} 个：${step.selector}（匹配 ${nodes.length}，窗口 ${innerWidth}×${innerHeight}，首项 ${JSON.stringify(nodes[0]?.getBoundingClientRect())}）`,
     };
   const el = matches[0] as HTMLInputElement;
-  if (step.action === "expect-visible") return { ok: true, detail: "元素可见" };
   if (step.action === "expect-text")
     return {
       ok: (el.textContent ?? "").includes(step.value!),

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { expandGlobs } from "../src/source-project/glob-imports.js";
 import {
   discoverGates,
+  gateStateSeeds,
   addGatePages,
 } from "../src/source-project/gate-scenarios.js";
 import {
@@ -55,7 +56,7 @@ test("glob preserves keys, exclusions, eager named/raw and lazy imports", () => 
   ])
     assert.throws(() => expandGlobs(code, "src/a.ts", files));
 });
-test("ordinary pages retain gates and validation", async () => {
+test("unknown prerequisite guards remain visible for repair rather than hiding a blocking branch", async () => {
   const root = mkdtempSync(join(tmpdir(), "produck-gates-"));
   const input = join(root, "input");
   const files: Record<string, string> = {
@@ -114,4 +115,28 @@ test("ordinary pages retain gates and validation", async () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("direct prerequisite guards seed actual store state instead of merely hiding the modal", () => {
+  const files: Record<string, string> = {
+    "src/Layout.vue": `<template><RealNameModal v-model:visible="app.realNameVisible"/></template><script setup>import RealNameModal from './RealNameModal.vue';import {useAppStore} from './stores/app';import useUserStore from './stores/user';const app=useAppStore(),user=useUserStore();function enforce(){if(!user.user.phone)app.openRealName()}</script>`,
+    "src/RealNameModal.vue": `<template><h3>实名认证</h3></template>`,
+    "src/stores/app.js": `import {defineStore} from 'pinia';export const useAppStore=defineStore('app',()=>{const realNameVisible=ref(false);function openRealName(){realNameVisible.value=true}return{realNameVisible,openRealName}})`,
+    "src/stores/user.js": `import {defineStore} from 'pinia';export default defineStore('user',{state:()=>({user:{phone:''}})})`,
+    "src/Page.vue": `<script setup>import useUserStore from './stores/user';import {useAppStore} from './stores/app';const u=useUserStore(),a=useAppStore();function add(){if(!u.user.phone){a.openRealName();return}save()}function save(){if(!form.name)return}</script>`,
+  };
+  const snapshot: any = {
+    layout: "src/Layout.vue",
+    files: Object.keys(files).map((path) => ({ path })),
+  };
+  const gates = discoverGates(snapshot, (p) => files[p]);
+  const seeds = gateStateSeeds(snapshot, (p) => files[p], gates);
+  assert.deepEqual(seeds, [
+    {
+      gate: "src/RealNameModal.vue",
+      store: "user",
+      path: ["user", "phone"],
+      value: "13800000000",
+    },
+  ]);
 });

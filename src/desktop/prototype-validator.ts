@@ -141,7 +141,7 @@ export const validatePrototype: PrototypeValidator = async (
     if (scenarios?.length) {
       const plan = parseScenarios(scenarios);
       const evidence = await evaluate(
-        `(()=>({interactive:[...document.querySelectorAll('button,[role="button"]')].some(e=>/新增|新建|编辑|保存|提交|下一步|查询|搜索|详情/.test(e.textContent)),required:!!document.querySelector('[required],[aria-required="true"]'),emptyTables:[...document.querySelectorAll('table')].filter(t=>t.querySelector('tbody')&&![...t.querySelectorAll('tbody tr')].some(r=>r.querySelector('td')&&r.textContent.trim()&&!/暂无|没有数据|no data|no records/i.test(r.textContent))).length}))()`,
+        `(()=>({interactive:[...document.querySelectorAll('button,[role="button"]')].some(e=>/新增|新建|编辑|保存|提交|下一步|查询|搜索|详情/.test(e.textContent)),required:!!document.querySelector('[required],[aria-required="true"]'),emptyTables:[...document.querySelectorAll('table')].filter(t=>t.querySelector('tbody')&&[...t.querySelectorAll('tbody tr')].filter(r=>r.querySelector('td')&&r.textContent.trim()&&!/暂无|没有数据|no data|no records/i.test(r.textContent)).length<3).length}))()`,
       );
       if (evidence.interactive && !plan.some((s) => s.purpose === "flow"))
         errors.add("页面有主要操作，但未提供主流程结果测试");
@@ -160,7 +160,9 @@ export const validatePrototype: PrototypeValidator = async (
           "自检用例未覆盖主要入口：" + [...new Set(uncovered)].join("、"),
         );
       if (evidence.emptyTables)
-        errors.add("列表没有可用演示记录，需要补充可测试的模拟数据");
+        errors.add(
+          "列表没有足够的演示记录，需要先准备至少 3 条可测试的模拟数据",
+        );
     }
     if (!errors.size) {
       // Bounded discovery: click actual visible controls, never links/downloads/destructive commands.

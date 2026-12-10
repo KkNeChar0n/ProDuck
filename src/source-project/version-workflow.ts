@@ -238,7 +238,7 @@ export class VersionWorkflow {
     )
       throw new Error("请提供包含 responses 的模拟数据 JSON");
     // Browser login state never enters prototype datasets.
-    if (value.session || value.local)
+    if (value.session || value.local || value.stores)
       throw new Error("数据填充仅接受接口演示数据，不导入登录状态或凭证");
     const before = this.codeHash(id, w.baseline.candidates[pageId]);
     if (before !== w.baseline.codeHashes[pageId])

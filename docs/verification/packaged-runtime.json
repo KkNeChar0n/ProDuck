@@ -1,6 +1,6 @@
 {
-  "version": "0.3.13",
-  "checkedAt": "2026-12-10T02:45:09.759Z",
+  "version": "0.3.14",
+  "checkedAt": "2026-12-10T06:22:40.904Z",
   "filesVerified": 5882,
   "versions": {
     "electron": "45.3.3",

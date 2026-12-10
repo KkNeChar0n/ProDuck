@@ -99,25 +99,10 @@ app.on("window-all-closed", () => {});
   await open(output.html);
   assert.equal(
     await win.webContents.executeJavaScript(
-      "document.querySelector('#gate').open",
+      "document.querySelector('#gate')===null",
     ),
     true,
-  );
-  assert.equal(
-    await win.webContents.executeJavaScript(
-      "document.querySelector('#gate-name').checkValidity()",
-    ),
-    false,
-  );
-  await win.webContents.executeJavaScript(
-    "const e=document.querySelector('#gate-name');e.value='Demo';e.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#gate button').click()",
-  );
-  await new Promise((r) => setTimeout(r, 300));
-  assert.equal(
-    await win.webContents.executeJavaScript(
-      "document.querySelector('#gate').open",
-    ),
-    false,
+    "ordinary page has no real-name overlay",
   );
   await win.webContents.executeJavaScript(
     "document.querySelector('#add').click()",

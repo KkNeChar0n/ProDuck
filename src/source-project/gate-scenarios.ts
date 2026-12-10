@@ -120,7 +120,7 @@ export function addGatePages(snapshot: SourceSnapshot, gates: GateScenario[]) {
       route: "/__produck_gate/" + id,
       kind: "gate",
       gateProp: gate.prop,
-      description: `单独测试${gate.title}的输入、校验与提交；业务页面保留原有认证流程。`,
+      description: `单独测试${gate.title}的输入、校验与提交；普通业务页面使用已完成前置验证的演示状态。`,
       reviewHint: "检查空值、格式校验与有效输入提交，确认成功后可重新打开。",
     });
   }
@@ -149,4 +149,122 @@ export function removeGateImports(code: string, gates: GateScenario[]): string {
       replacements.push({ start: node.start, end: node.end, text: "" });
   });
   return edits(code, replacements);
+}
+
+export interface GateStateSeed {
+  gate: string;
+  store: string;
+  path: string[];
+  value: string | boolean;
+}
+/** Infer only direct negative state guards that open a discovered prerequisite dialog. */
+export function gateStateSeeds(
+  snapshot: SourceSnapshot,
+  read: (file: string) => string,
+  gates: GateScenario[],
+): GateStateSeed[] {
+  const result: GateStateSeed[] = [];
+  if (!gates.length) return result;
+  const member = (n: any): string[] | undefined => {
+    if (n?.type === "Identifier") return [n.name];
+    if (n?.type === "MemberExpression" && !n.computed) {
+      const prefix = member(n.object);
+      return prefix ? [...prefix, n.property.name] : undefined;
+    }
+  };
+  for (const file of snapshot.files.filter((f) =>
+    /\.(vue|js|ts)$/.test(f.path),
+  )) {
+    let ast: any;
+    try {
+      const text = read(file.path);
+      const d = file.path.endsWith(".vue") ? parse(text).descriptor : undefined;
+      ast = syntax(
+        d
+          ? [d.script?.content, d.scriptSetup?.content]
+              .filter(Boolean)
+              .join("\n")
+          : text,
+      );
+    } catch {
+      continue;
+    }
+    const imports = new Map<string, string>();
+    walk(ast, (n) => {
+      if (n.type !== "ImportDeclaration") return;
+      const value = String(n.source.value);
+      const base = value.startsWith("@/")
+        ? "src/" + value.slice(2)
+        : posix.normalize(posix.join(posix.dirname(file.path), value));
+      const target = [
+        base,
+        base + ".js",
+        base + ".ts",
+        base + "/index.js",
+        base + "/index.ts",
+      ].find((p) => snapshot.files.some((f) => f.path === p));
+      if (target)
+        for (const item of n.specifiers) imports.set(item.local.name, target);
+    });
+    const stores = new Map<string, string>();
+    walk(ast, (n) => {
+      if (
+        n.type !== "VariableDeclarator" ||
+        n.id?.type !== "Identifier" ||
+        n.init?.type !== "CallExpression"
+      )
+        return;
+      const target = imports.get(n.init.callee?.name);
+      if (!target) return;
+      try {
+        walk(syntax(read(target)), (d) => {
+          if (
+            d.type === "CallExpression" &&
+            d.callee?.name === "defineStore" &&
+            typeof d.arguments[0]?.value === "string"
+          )
+            stores.set(n.id.name, d.arguments[0].value);
+        });
+      } catch {}
+    });
+    walk(ast, (n) => {
+      if (
+        n.type !== "IfStatement" ||
+        n.test?.type !== "UnaryExpression" ||
+        n.test.operator !== "!"
+      )
+        return;
+      const path = member(n.test.argument);
+      if (!path || path.length < 2) return;
+      const store = stores.get(path[0]);
+      if (!store) return;
+      const opened = new Set<string>();
+      walk(n.consequent, (c) => {
+        if (c.type === "CallExpression")
+          for (const gate of gates)
+            if (gate.triggers.includes(nameOf(c.callee))) opened.add(gate.file);
+      });
+      if (!opened.size) return;
+      const key = path.at(-1)!;
+      // A missing phone is a common explicit real-name predicate; never real identity data.
+      if (
+        !/phone|mobile|tel|verified|authenticated|^is[A-Z]|^has[A-Z]/.test(key)
+      )
+        return;
+      const value = /phone|mobile|tel/i.test(key) ? "13800000000" : true;
+      for (const gate of opened) {
+        const seed = { gate, store, path: path.slice(1), value };
+        if (
+          !result.some(
+            (s) =>
+              s.gate === gate &&
+              s.store === store &&
+              s.path.join(".") === seed.path.join("."),
+          )
+        )
+          result.push(seed);
+      }
+    });
+  }
+  return result;
 }

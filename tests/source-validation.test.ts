@@ -537,3 +537,80 @@ test("test planning failure enters interaction repair and preserves a failed can
     f.close();
   }
 });
+
+test("empty list prepares three records before test planning, without asking the user", async () => {
+  const f = fixture();
+  const order: string[] = [];
+  try {
+    writeFileSync(
+      join(f.input, "src/views/Items.vue"),
+      "<template><h1>BUG_TEXT</h1><table><tbody></tbody></table></template>",
+    );
+    f.source.import(f.id, f.input);
+    f.source.approveMemory(f.id, "已确认");
+    const state = f.source.state(f.id);
+    state.snapshot!.pages[0].role = "其他";
+    (f.source as any).save(f.id, state);
+    (f.source as any).clarifications = {
+      assertAvailable() {},
+      finish() {},
+      failOperation() {},
+    };
+    (f.source as any).ask = async (
+      _id: string,
+      _state: unknown,
+      prompt: string,
+      _signal: AbortSignal,
+      phase: string,
+    ) => {
+      if (prompt.startsWith("PRODUCK_PREPARE_DEMO")) {
+        order.push("prepare");
+        assert.equal(phase, "repair");
+        return JSON.stringify({
+          patches: [
+            {
+              path: "src/views/Items.vue",
+              before: "BUG_TEXT",
+              after: "FIXED_TEXT",
+            },
+          ],
+          mocks: {
+            responses: [
+              {
+                url: "/items",
+                method: "get",
+                data: [
+                  { id: 1, name: "示例甲" },
+                  { id: 2, name: "示例乙" },
+                  { id: 3, name: "示例丙" },
+                ],
+              },
+            ],
+          },
+        });
+      }
+      if (prompt.startsWith("PRODUCK_TEST_PLAN")) {
+        order.push("test");
+        return JSON.stringify({
+          scenarios: [
+            {
+              name: "数据",
+              purpose: "data",
+              steps: [
+                { action: "expect-text", selector: "h1", value: "FIXED_TEXT" },
+              ],
+            },
+          ],
+        });
+      }
+      return JSON.stringify({
+        responses: [{ url: "/items", method: "get", data: [] }],
+      });
+    };
+    const result = await f.source.generate(f.id, state.snapshot!.pages[0].id);
+    assert.equal(result.task?.state, "succeeded", result.task?.message);
+    assert.deepEqual(order, ["prepare", "test"]);
+  } finally {
+    f.close();
+  }
+});

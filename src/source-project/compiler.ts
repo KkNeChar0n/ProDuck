@@ -1,10 +1,11 @@
 import { expandGlobs } from "./glob-imports.js";
 import {
   discoverGates,
+  gateStateSeeds,
   removeGateMarkup,
   removeGateImports,
 } from "./gate-scenarios.js";
-export const sourceRuntimeVersion = "shared-demo-data-4";
+export const sourceRuntimeVersion = "prepared-demo-state-5";
 import { createOfflineApi, type DemoData } from "./offline-api.js";
 import { installOfflineClient } from "./offline-browser.js";
 import { prototypeCsp } from "../prototypes/policy.js";
@@ -35,6 +36,7 @@ const vendors = new Set([
 ]);
 export interface SourceMocks {
   demo?: DemoData;
+  stores?: Record<string, Record<string, unknown>>;
   responses: { url: string; method?: string; data: unknown }[];
   session?: Record<string, string>;
   local?: Record<string, string>;
@@ -68,10 +70,16 @@ export async function compilePage(
     return overrides[path] ?? original.toString("utf8");
   };
   const gates = snapshot.gates ?? discoverGates(snapshot, read);
+  const seeds =
+    page.kind === "gate" ? [] : gateStateSeeds(snapshot, read, gates);
+  const isolatedGates =
+    page.kind === "gate"
+      ? gates
+      : gates.filter((g) => seeds.some((s) => s.gate === g.file));
   const transform = (code: string, file: string) => {
     // A dedicated scene owns its dialog. Ordinary pages retain all prerequisite logic.
-    if (page.kind === "gate" && file === snapshot.layout)
-      code = removeGateImports(code, gates);
+    if (isolatedGates.length && file === snapshot.layout)
+      code = removeGateImports(code, isolatedGates);
     return expandGlobs(code, file, [...files]);
   };
   const elements: CompiledPage["elements"] = {},
@@ -222,7 +230,7 @@ axios.defaults.adapter=async config=>{const url=new URL(String(config.url||''),'
               ? router
               : args.path === "produck-axios"
                 ? axios
-                : `import {createApp,h} from 'vue';import {createPinia} from 'pinia';import {RouterView} from 'vue-router';import router from 'produck-router';${snapshot.styles.map((s) => `import ${JSON.stringify(s.startsWith("src/") ? "@/" + s.slice(4) : s)};`).join("")}const app=createApp({render:()=>h(RouterView)});app.use(createPinia());app.use(router);app.config.errorHandler=e=>window.dispatchEvent(new CustomEvent('produck-runtime-note',{detail:String(e)}));router.push(window.__produckInitialRoute||${JSON.stringify(page.route)}).then(()=>{app.mount('#app');window.__produckMounted=true});`,
+                : `import {createApp,h} from 'vue';import {createPinia} from 'pinia';import {RouterView} from 'vue-router';import router from 'produck-router';${snapshot.styles.map((s) => `import ${JSON.stringify(s.startsWith("src/") ? "@/" + s.slice(4) : s)};`).join("")}const app=createApp({render:()=>h(RouterView)});const pinia=createPinia();pinia.use(({store})=>{const states=${JSON.stringify(page.kind === "gate" ? {} : (mocks.stores ?? {}))};if(states[store.$id])store.$patch(states[store.$id]);const seeds=${JSON.stringify(seeds)};for(const seed of seeds.filter(s=>s.store===store.$id)){let target=store;for(const key of seed.path.slice(0,-1)){if(!target[key]||typeof target[key]!=='object')target[key]={};target=target[key]}target[seed.path.at(-1)]=seed.value}});app.use(pinia);app.use(router);app.config.errorHandler=e=>window.dispatchEvent(new CustomEvent('produck-runtime-note',{detail:String(e)}));router.push(window.__produckInitialRoute||${JSON.stringify(page.route)}).then(()=>{app.mount('#app');window.__produckMounted=true});`,
         loader: "js",
       }));
       b.onLoad({ filter: /.*/, namespace: "vendor-css" }, (args) => {
@@ -249,9 +257,7 @@ axios.defaults.adapter=async config=>{const url=new URL(String(config.url||''),'
             const template = initial.descriptor.template;
             const patched = removeGateMarkup(
               template.content,
-              page.kind === "gate" && args.path === snapshot.layout
-                ? gates
-                : [],
+              args.path === snapshot.layout ? isolatedGates : [],
             )
               .replace(
                 /<([A-Za-z][\w-]*)(?=[\s/>])/g,
