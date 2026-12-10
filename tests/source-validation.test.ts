@@ -614,3 +614,33 @@ test("empty list prepares three records before test planning, without asking the
     f.close();
   }
 });
+
+test("failed repairs keep the application error in final report and attempt history", async () => {
+  const f = fixture();
+  try {
+    (f.source as any).ask = async (
+      _id: string,
+      _state: unknown,
+      prompt: string,
+    ) => {
+      if (prompt.startsWith("PRODUCK_SELF_REPAIR"))
+        throw Error("fixture patch mismatch");
+      return JSON.stringify({ responses: [] });
+    };
+    const page = f.source.state(f.id).snapshot!.pages[0];
+    const result = await f.source.generate(f.id, page.id);
+    assert.equal(result.task?.state, "failed");
+    assert.match(result.task!.message, /fixture patch mismatch/);
+    const report = f.source.revision(
+      f.id,
+      result.candidates[page.id],
+    ).selfValidation!;
+    assert(
+      report.history?.some((h) =>
+        h.errors.some((e) => e.includes("fixture patch mismatch")),
+      ),
+    );
+  } finally {
+    f.close();
+  }
+});

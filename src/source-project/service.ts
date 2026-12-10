@@ -1,3 +1,8 @@
+import {
+  normalizePatch,
+  mergeScenarioRepairs,
+  technicalPrompt,
+} from "./repair-contract.js";
 import { exportVersionHtml } from "../prototypes/version-export.js";
 import { createOfflineApi } from "./offline-api.js";
 import { demoInstructions } from "./demo-instructions.js";
@@ -362,7 +367,11 @@ export class SourceProjectService {
           : "需求检查已完成，正在等待模型生成内容";
         state.task!.characters = 0;
         this.save(id, state);
-        const request = await this.models.request(id, prompt, signal);
+        const request = await this.models.request(
+          id,
+          technicalOnly ? technicalPrompt(prompt) : prompt,
+          signal,
+        );
         request.maxTokens = 8192;
         let text = "",
           last = 0;
@@ -717,7 +726,8 @@ export class SourceProjectService {
         revision.snapshot,
       ),
       overrides = { ...revision.overrides };
-    for (const patch of parsed.patches) {
+    for (const rawPatch of parsed.patches) {
+      const patch = normalizePatch(rawPatch);
       if (
         !patch ||
         !revision.files.includes(patch.path) ||
@@ -739,13 +749,7 @@ export class SourceProjectService {
       mocks: parsed.mocks ? this.validateMocks(parsed.mocks) : revision.mocks,
       scenarios:
         revision.scenarios && Array.isArray(parsed.scenarios)
-          ? parseScenarios([
-              ...revision.scenarios,
-              ...parsed.scenarios.filter(
-                (s: any) =>
-                  !revision.scenarios!.some((old) => old.name === s?.name),
-              ),
-            ])
+          ? mergeScenarioRepairs(revision.scenarios, parsed.scenarios)
           : parsed.scenarios === undefined
             ? revision.scenarios
             : parseScenarios(parsed.scenarios),
@@ -795,6 +799,8 @@ export class SourceProjectService {
   ) {
     let revision = { ...input };
     let planError = "";
+    const preparationFailures: string[] = [];
+    const repairFailures: string[] = [];
     const page = revision.snapshot.pages.find((p) => p.id === revision.pageId)!;
     const pageSource =
       revision.overrides[page.file] ??
@@ -842,7 +848,7 @@ export class SourceProjectService {
           const text = await this.ask(
             id,
             state,
-            `PRODUCK_PREPARE_DEMO\n当前是演示环境准备阶段，不是需求问询。列表缺少至少3条可区分的虚构记录。请先补齐列表、关联详情、可用操作权限和已完成公共实名/登录的身份状态，修复已有“仅预览不保存”分支，保留表单必填/格式校验。只返回 {"patches":[],"mocks":完整模拟配置}，允许精确补丁修改当前原型，不能只写测试或说明。数据必须接入当前页面真正读取的位置；新增/编辑/删除写入同一仓库。\n${offlineInteractionRules}\n${demoInstructions}\n页面：${page.file}\n当前模拟配置：${JSON.stringify(revision.mocks)}\n${this.context(id, revision.snapshot, [page.file, ...revision.files.filter((file) => /useDataPermission|useTableQuery|\/api\/|\/stores\//.test(file)), ...revision.files], revision.overrides)}`,
+            `PRODUCK_PREPARE_DEMO\n当前是演示环境准备阶段，不是需求问询。列表缺少至少3条可区分的虚构记录。请先补齐列表、关联详情、可用操作权限和已完成公共实名/登录的身份状态，修复已有“仅预览不保存”分支，保留表单必填/格式校验。只返回 {"patches":[{"path":"已提供的相对文件路径","before":"唯一精确原文","after":"替换内容"}],"mocks":完整模拟配置}，允许精确补丁修改当前原型，不能只写测试或说明。数据必须接入当前页面真正读取的位置；新增/编辑/删除写入同一仓库。上一轮未应用原因：${planError || "首次尝试"}。\n${offlineInteractionRules}\n${demoInstructions}\n页面：${page.file}\n当前模拟配置：${JSON.stringify(revision.mocks)}\n${this.context(id, revision.snapshot, [page.file, ...revision.files.filter((file) => /useDataPermission|useTableQuery|\/api\/|\/stores\//.test(file)), ...revision.files], revision.overrides)}`,
             signal,
             "repair",
           );
@@ -850,6 +856,9 @@ export class SourceProjectService {
         } catch (error) {
           signal.throwIfAborted();
           planError = error instanceof Error ? error.message : String(error);
+          preparationFailures.push(
+            `演示准备 ${attempt + 1}/3 未应用：${planError}`,
+          );
         }
       }
     }
@@ -884,7 +893,11 @@ export class SourceProjectService {
         planError = error instanceof Error ? error.message : String(error);
       }
     }
-    const history: { attempt: number; errors: string[] }[] = [];
+    const history: { attempt: number; errors: string[] }[] =
+      preparationFailures.map((error, i) => ({
+        attempt: i - preparationFailures.length,
+        errors: [error],
+      }));
     let lastHtml = "";
     let lastCompiled = revision;
     for (let attempt = 0; attempt <= maxRepairs; attempt++) {
@@ -978,7 +991,7 @@ export class SourceProjectService {
         const text = await this.ask(
           id,
           state,
-          `PRODUCK_SELF_REPAIR\n修复离线原型的运行或交互错误。仅返回 JSON {"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}],"mocks":可选完整模拟数据}。只允许已提供源码。不得删除或降低已有测试用例的要求来通过检查；可通过 scenarios 补充缺失的测试场景（已有同名场景保持原样），并修复原型代码和模拟数据。不得删除业务页面主体或关闭错误检测来通过检查；普通业务页使用已完成认证的演示状态，并同步满足相关按钮与数据权限；认证完整流程仅在独立拦截页保留。不能仅隐藏弹窗。\n${offlineInteractionRules}\n${demoInstructions}\n${scenarioInstructions}\n必须满足的测试用例：${JSON.stringify(revision.scenarios)}\n错误：${JSON.stringify(revision.selfValidation)}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 12000)}\n${this.context(id, revision.snapshot, [revision.snapshot.pages.find((p) => p.id === revision.pageId)!.file, ...revision.files], revision.overrides)}`,
+          `PRODUCK_SELF_REPAIR\n修复离线原型的运行或交互错误。仅返回 JSON {"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}],"mocks":可选完整模拟数据}。只允许已提供源码。不得删除或降低已有测试用例的要求来通过检查；可通过 scenarios 补充缺失的测试场景（同名场景仅允许纠正选择器，动作、预期文本和数量保持不变），并修复原型代码和模拟数据。不得删除业务页面主体或关闭错误检测来通过检查；普通业务页使用已完成认证的演示状态，并同步满足相关按钮与数据权限；认证完整流程仅在独立拦截页保留。不能仅隐藏弹窗。\n${offlineInteractionRules}\n${demoInstructions}\n${scenarioInstructions}\n必须满足的测试用例：${JSON.stringify(revision.scenarios)}\n错误：${JSON.stringify({ errors: revision.selfValidation!.errors.map((e) => e.slice(0, 1200)), lastRepairFailure: repairFailures.at(-1) })}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 12000)}\n${this.context(id, revision.snapshot, [revision.snapshot.pages.find((p) => p.id === revision.pageId)!.file, ...revision.files], revision.overrides)}`,
           signal,
           "repair",
         );
@@ -986,12 +999,19 @@ export class SourceProjectService {
       } catch (error) {
         if (error instanceof NeedsInputError) throw error;
         signal.throwIfAborted();
-        revision.selfValidation!.errors.push(
-          "自动修复失败：" +
-            (error instanceof Error ? error.message : String(error)),
-        );
+        const message =
+          "自动修复未应用：" +
+          (error instanceof Error ? error.message : String(error));
+        repairFailures.push(message);
+        history.at(-1)!.errors.push(message);
+        revision.selfValidation!.errors.push(message);
       }
     }
+    if (revision.selfValidation?.status === "failed")
+      revision.selfValidation.errors.push(
+        ...preparationFailures,
+        ...repairFailures,
+      );
     if (!lastHtml)
       throw new Error(revision.selfValidation?.errors.join("；") ?? "编译失败");
     return {
@@ -1285,7 +1305,8 @@ export class SourceProjectService {
           revision.snapshot,
         );
         const overrides = { ...revision.overrides };
-        for (const patch of parsed.patches) {
+        for (const rawPatch of parsed.patches) {
+          const patch = normalizePatch(rawPatch);
           if (
             !revision.files.includes(patch.path) ||
             typeof patch.before !== "string" ||
