@@ -7,6 +7,7 @@ import {
 } from "./independent.js";
 import {
   saveVisualReference,
+  matchReferencePage,
   readVisualReference,
 } from "./visual-reference.js";
 import type { BrowserSample } from "../desktop/data-browser.js";
@@ -664,13 +665,13 @@ export class SourceProjectService {
       };
     let page = state.snapshot.pages.find((p) => p.id === pageId);
     if (pageId && !page) throw Error("请选择当前版本页面");
+    if (!pageId)
+      page = matchReferencePage(state.snapshot.pages, visual.sample.url);
     if (!page) {
       const url = new URL(visual.sample.url),
         route = url.hash.startsWith("#/")
           ? url.hash.slice(1)
           : url.pathname + url.search;
-      if (state.snapshot.pages.some((p) => p.route === route))
-        throw Error("此地址已在页面清单，请选择该页面后更新参考");
       const key = digest(route).slice(0, 16);
       page = {
         id: key,
@@ -692,6 +693,7 @@ export class SourceProjectService {
       visual.layout,
       visual.screenshot,
     );
+    state.lastReferencePageId = page.id;
     state.references = {
       ...state.references,
       [page.id]: { url: ref.url, title: ref.title, capturedAt: ref.capturedAt },

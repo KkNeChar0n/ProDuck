@@ -27,6 +27,7 @@ export interface SourceProjectState {
     warnings: string[];
     files: { path: string; hash: string; bytes: number }[];
   } | null;
+  lastReferencePageId?: string;
   references?: Record<
     string,
     { url: string; title: string; capturedAt: string }

@@ -113,7 +113,14 @@ async function wait(check, label = "condition") {
         return;
       }
       const data = JSON.parse(body),
-        prompt = data.messages?.[0]?.content ?? "";
+        rawContent = data.messages?.[0]?.content ?? "",
+        prompt =
+          typeof rawContent === "string"
+            ? rawContent
+            : rawContent
+                .filter((p) => p.type === "text")
+                .map((p) => p.text)
+                .join("\n");
       let content = prompt.startsWith("PRODUCK_CLARIFY_CHECK")
         ? JSON.stringify({
             status: "ready",
@@ -390,6 +397,86 @@ async function wait(check, label = "condition") {
       p.file.endsWith("/Reports.vue"),
     ).id;
   assert(imported.snapshot.pages.every((p) => p.description && p.reviewHint));
+  // Reproduce the user's default selection: existing source page + read current URL.
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "document.querySelector('[aria-label=\"参考对应的页面\"]')?.options.length===3",
+      ),
+    "reference page index",
+  );
+  const referenceUrl =
+    "http://127.0.0.1:" +
+    server.address().port +
+    imported.snapshot.pages.find((p) => p.id === pageId).route;
+  await wc.executeJavaScript(
+    `(()=>{const panel=document.querySelector('[aria-label="浏览器视觉参考"]');panel.open=true;const input=panel.querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(referenceUrl)});input.dispatchEvent(new Event('input',{bubbles:true}))})()`,
+  );
+  await wc.executeJavaScript(
+    "[...document.querySelectorAll('[aria-label=\"浏览器视觉参考\"] button')].find(b=>b.textContent==='打开参考 Chrome').click()",
+  );
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "document.querySelector('[aria-label=\"浏览器视觉参考\"] [role=status]')?.textContent.includes('Chrome 已打开')",
+      ),
+    "reference Chrome opened",
+  );
+  assert.equal(
+    await wc.executeJavaScript(
+      "document.querySelector('[aria-label=\"参考对应的页面\"]').value",
+    ),
+    "",
+  );
+  const beforeReferenceRequests = requestCount;
+  await wc.executeJavaScript(
+    "[...document.querySelectorAll('[aria-label=\"浏览器视觉参考\"] button')].find(b=>b.textContent==='已登录，读取当前页').click()",
+  );
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "document.querySelector('[aria-label=\"浏览器视觉参考\"] [role=status]')?.textContent.includes('已保存「客户管理」')",
+      ),
+    "default capture visibly bound to existing page",
+  );
+  const referenceState = await invoke("sourceProject.state", id);
+  assert.equal(referenceState.snapshot.pages.length, 2);
+  assert.equal(referenceState.lastReferencePageId, pageId);
+  assert(referenceState.references[pageId]);
+  assert.equal(requestCount, beforeReferenceRequests);
+  const referenceStatePath = join(
+    projects.context(id).workspace,
+    "source-project/state.json",
+  );
+  const ambiguous = structuredClone(referenceState);
+  ambiguous.snapshot.pages.push({
+    ...ambiguous.snapshot.pages.find((p) => p.id === pageId),
+    id: "ambiguous-page",
+    title: "另一客户页面",
+  });
+  writeFileSync(referenceStatePath, JSON.stringify(ambiguous));
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "document.querySelector('[aria-label=\"参考对应的页面\"]')?.options.length===4",
+      ),
+    "ambiguous route fixture",
+  );
+  await wc.executeJavaScript(
+    "[...document.querySelectorAll('[aria-label=\"浏览器视觉参考\"] button')].find(b=>b.textContent==='已登录，读取当前页').click()",
+  );
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "document.querySelector('[aria-label=\"浏览器视觉参考\"] [role=alert]')?.textContent.includes('多个页面')",
+      ),
+    "capture failure visible next to buttons",
+  );
+  writeFileSync(referenceStatePath, JSON.stringify(referenceState));
+  console.log(
+    "PASS reference UI: default URL binding, success feedback, no duplicate page and visible ambiguity error",
+  );
+
   const statePath = join(
     projects.context(id).workspace,
     "source-project/state.json",
