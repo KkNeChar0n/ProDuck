@@ -1,3 +1,6 @@
+import { exportVersionHtml } from "../prototypes/version-export.js";
+import { createOfflineApi } from "./offline-api.js";
+import { demoInstructions } from "./demo-instructions.js";
 import {
   parseScenarios,
   scenarioInstructions,
@@ -282,8 +285,9 @@ export class SourceProjectService {
     state: State,
     prompt: string,
     signal: AbortSignal,
-    technicalOnly = false,
+    phase: "product" | "test-plan" | "test-format" | "repair" = "product",
   ) {
+    const technicalOnly = phase !== "product";
     const operation = this.operation(state);
     const related = state.snapshot?.pages.map((p) => ({
       id: p.id,
@@ -300,7 +304,22 @@ export class SourceProjectService {
         .list(id)
         .find((v) => v.id === state.candidates[p.id])?.approved,
     }));
-    prompt += "\n" + productCoreMemory;
+    const demos = Object.entries(state.candidates).flatMap(
+      ([pageId, candidate]) => {
+        try {
+          const demo = this.revision(id, candidate).mocks.demo;
+          return demo ? [{ pageId, demo }] : [];
+        } catch {
+          return [];
+        }
+      },
+    );
+    prompt +=
+      "\n已有页面的共享实体定义（复用实体标识和种子）：" +
+      JSON.stringify(demos).slice(0, 14000);
+    if (technicalOnly)
+      prompt +=
+        "\n当前为技术执行阶段，需求已确认。禁止返回 clarification、暂停或请求接受部分验收；修复缺失交互并保持结果要求。";
 
     // Put the relation index before source excerpts so preflight cannot lose existing pages.
     const firstLine = prompt.indexOf("\n");
@@ -335,7 +354,11 @@ export class SourceProjectService {
     for (let attempt = 0; ; attempt++) {
       try {
         state.task!.message = technicalOnly
-          ? "正在等待模型纠正测试步骤格式"
+          ? phase === "repair"
+            ? "正在修复原型交互"
+            : phase === "test-plan"
+              ? "正在生成交互自检步骤"
+              : "正在纠正自检步骤格式"
           : "需求检查已完成，正在等待模型生成内容";
         state.task!.characters = 0;
         this.save(id, state);
@@ -356,6 +379,22 @@ export class SourceProjectService {
         }
         signal.throwIfAborted();
         if (!technicalOnly) this.clarifications?.inspect(id, operation, text);
+        else {
+          let parsed: any;
+          try {
+            parsed = this.json(text);
+          } catch {
+            return text;
+          }
+          if (
+            parsed.clarification ||
+            parsed.status === "needs_input" ||
+            parsed.kind === "product"
+          )
+            throw new Error(
+              "技术阶段不能询问用户降低验收要求，请完成原有任务并返回指定 JSON",
+            );
+        }
         return text;
       } catch (error) {
         if (error instanceof NeedsInputError) throw error;
@@ -363,12 +402,17 @@ export class SourceProjectService {
         const message = error instanceof Error ? error.message : String(error);
         if (
           attempt >= 3 ||
-          !/503|502|504|429|网络|连接中断|fetch failed|socket|ECONN|暂时不可用/i.test(
+          !/技术阶段不能|503|502|504|429|网络|连接中断|fetch failed|socket|ECONN|暂时不可用/i.test(
             message,
           )
         )
           throw error;
-        state.task!.message = `模型暂时不可用，自动重试 ${attempt + 1}/3：${message}`;
+        state.task!.message = message.includes("技术阶段不能")
+          ? `模型返回了不适用的追问，正在继续技术修复 ${attempt + 1}/3`
+          : `模型暂时不可用，自动重试 ${attempt + 1}/3：${message}`;
+        if (message.includes("技术阶段不能"))
+          prompt +=
+            "\n上一轮返回了不适用的需求追问。请执行已明确的技术任务，返回所需代码、数据或测试步骤，不能请求缩小验收。";
         this.save(id, state);
         await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(
@@ -496,6 +540,7 @@ export class SourceProjectService {
           Object.values(v[key]!).some((x) => typeof x !== "string"))
       )
         throw new Error("模拟存储值必须为字符串");
+    createOfflineApi(v.responses, v.demo);
     return v;
   }
   generate(id: string, pageId: string) {
@@ -522,6 +567,8 @@ export class SourceProjectService {
         for (const [other, versionId] of Object.entries(state.candidates))
           if (
             other !== pageId &&
+            snapshot.pages.find((p) => p.id === other)?.moduleId !==
+              page.moduleId &&
             !this.versions.list(id).find((v) => v.id === versionId)?.approved
           )
             throw new Error("请先通过上一页最新原型，再制作下一页");
@@ -550,7 +597,7 @@ export class SourceProjectService {
           const report = checked.revision.selfValidation;
           if (report?.status === "failed")
             throw new Error(
-              `重制自检未通过，已保留当前原型：${report.errors.join("；")}`,
+              `重新编译自检未通过，已保留当前原型：${report.errors.join("；")}`,
             );
           this.create(
             id,
@@ -594,7 +641,7 @@ export class SourceProjectService {
         const text = await this.ask(
           id,
           state,
-          `为以下 Vue 页面对应的产品需求制作隔离的本地交互原型。源码是交互与视觉依据，不要求照抄实现；允许把后端依赖改为本地状态，复用已制作页面完成跨页流程。只返回 JSON {"responses":[{"url":"源码实际请求路径","method":"get","data":实际返回内容}],"session":{"键":"字符串值"},"local":{},"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}]}。必须同时返回 scenarios 测试用例。静态数据足够时省略 patches；需要场景开关、状态联动或可重试反馈时才对已提供文件做小补丁。消费字段、列表和业务状态与源码形状一致；覆盖公共布局、页面初始请求和用户操作后继续所需的数据。动态菜单如需 sessionStorage，请按源码读取的格式填写。\n${offlineInteractionRules}\n${scenarioInstructions}\n当前页面 ${page.file} ${page.route}\n产品理解：${state.memory.slice(0, 3500)}\n${this.context(id, snapshot, paths)}`,
+          `为以下 Vue 页面对应的产品需求制作隔离的本地交互原型。源码是交互与视觉依据，不要求照抄实现；允许把后端依赖改为本地状态，复用已制作页面完成跨页流程。只返回 JSON {"responses":[{"url":"源码实际请求路径","method":"get","data":实际返回内容}],"session":{"键":"字符串值"},"local":{},"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}]}。必须同时返回 scenarios 测试用例。静态数据足够时省略 patches；需要场景开关、状态联动或可重试反馈时才对已提供文件做小补丁。消费字段、列表和业务状态与源码形状一致；覆盖公共布局、页面初始请求和用户操作后继续所需的数据。动态菜单如需 sessionStorage，请按源码读取的格式填写。\n${offlineInteractionRules}\n${demoInstructions}\n${scenarioInstructions}\n当前页面 ${page.file} ${page.route}\n产品理解：${state.memory.slice(0, 3500)}\n${this.context(id, snapshot, paths)}`,
           signal,
         );
         const { patches, scenarios, ...mockInput } = this.json(text);
@@ -621,7 +668,6 @@ export class SourceProjectService {
           signal,
         );
         signal.throwIfAborted();
-        if (this.clarifications) this.requirePassed(checked.revision);
         this.create(
           id,
           state,
@@ -690,7 +736,9 @@ export class SourceProjectService {
                   !revision.scenarios!.some((old) => old.name === s?.name),
               ),
             ])
-          : revision.scenarios,
+          : parsed.scenarios === undefined
+            ? revision.scenarios
+            : parseScenarios(parsed.scenarios),
     };
   }
   private async prepareScenarios(
@@ -719,7 +767,7 @@ export class SourceProjectService {
         state,
         `PRODUCK_TEST_PLAN_REPAIR\n仅纠正测试步骤的 JSON 格式，不修改原型代码、模拟数据或业务需求，不向用户提问。保留原测试意图和结果断言，不能删减覆盖来通过检查。只返回 {"scenarios":[...]}。\n${scenarioInstructions}\n格式错误：${detail}\n待纠正用例：${JSON.stringify(candidate) ?? raw.slice(0, 24000)}`,
         signal,
-        true,
+        "test-format",
       );
       raw = text;
       read = () => this.json(text).scenarios;
@@ -736,6 +784,7 @@ export class SourceProjectService {
     maxRepairs = 2,
   ) {
     let revision = { ...input };
+    let planError = "";
     if (
       this.validator &&
       this.clarifications &&
@@ -747,19 +796,25 @@ export class SourceProjectService {
       const page = revision.snapshot.pages.find(
         (p) => p.id === revision.pageId,
       )!;
-      const text = await this.ask(
-        id,
-        state,
-        `PRODUCK_TEST_PLAN\n根据已有原型生成自检用例，仅返回 {"scenarios":[...]}，不要修改业务代码。当前页面 ${page.file}。\n${scenarioInstructions}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 8000)}\n${this.context(id, revision.snapshot, [page.file, ...revision.files], revision.overrides)}`,
-        signal,
-      );
-      revision.scenarios = await this.prepareScenarios(
-        id,
-        state,
-        () => this.json(text).scenarios,
-        signal,
-        text,
-      );
+      try {
+        const text = await this.ask(
+          id,
+          state,
+          `PRODUCK_TEST_PLAN\n根据已有原型生成自检用例，仅返回 {"scenarios":[...]}，不要修改业务代码。当前页面 ${page.file}。\n${scenarioInstructions}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 8000)}\n${this.context(id, revision.snapshot, [page.file, ...revision.files], revision.overrides)}`,
+          signal,
+          "test-plan",
+        );
+        revision.scenarios = await this.prepareScenarios(
+          id,
+          state,
+          () => this.json(text).scenarios,
+          signal,
+          text,
+        );
+      } catch (error) {
+        signal.throwIfAborted();
+        planError = error instanceof Error ? error.message : String(error);
+      }
     }
     const history: { attempt: number; errors: string[] }[] = [];
     let lastHtml = "";
@@ -793,8 +848,39 @@ export class SourceProjectService {
         };
         lastCompiled = revision;
         if (!this.validator) return { revision, html: lastHtml };
+        if (this.clarifications && !revision.scenarios)
+          throw new Error(
+            "交互测试准备失败，需要先修复缺失交互并补充 scenarios：" +
+              planError,
+          );
+        const peers = revision.snapshot.pages.filter(
+          (p) =>
+            p.id !== page.id &&
+            p.moduleId === page.moduleId &&
+            state.candidates[p.id],
+        );
+        const testHtml = peers.length
+          ? exportVersionHtml(
+              "模块交互自检",
+              [
+                {
+                  id: page.id,
+                  title: page.title,
+                  route: page.route,
+                  html: lastHtml,
+                },
+                ...peers.map((p) => ({
+                  id: p.id,
+                  title: p.title,
+                  route: p.route,
+                  html: this.versions.read(id, state.candidates[p.id]),
+                })),
+              ],
+              [],
+            )
+          : lastHtml;
         const report = await this.validator(
-          lastHtml,
+          testHtml,
           signal,
           revision.scenarios,
         );
@@ -824,8 +910,9 @@ export class SourceProjectService {
         const text = await this.ask(
           id,
           state,
-          `PRODUCK_SELF_REPAIR\n修复离线原型的运行或交互错误。仅返回 JSON {"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}],"mocks":可选完整模拟数据}。只允许已提供源码。不得删除或降低已有测试用例的要求来通过检查；可通过 scenarios 补充缺失的测试场景（已有同名场景保持原样），并修复原型代码和模拟数据。不得删除业务页面主体或关闭错误检测来通过检查；保留认证等前置流程、入口和状态判断。\n${offlineInteractionRules}\n必须满足的测试用例：${JSON.stringify(revision.scenarios)}\n错误：${JSON.stringify(revision.selfValidation)}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 12000)}\n${this.context(id, revision.snapshot, [revision.snapshot.pages.find((p) => p.id === revision.pageId)!.file, ...revision.files], revision.overrides)}`,
+          `PRODUCK_SELF_REPAIR\n修复离线原型的运行或交互错误。仅返回 JSON {"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}],"mocks":可选完整模拟数据}。只允许已提供源码。不得删除或降低已有测试用例的要求来通过检查；可通过 scenarios 补充缺失的测试场景（已有同名场景保持原样），并修复原型代码和模拟数据。不得删除业务页面主体或关闭错误检测来通过检查；保留认证等前置流程、入口和状态判断。\n${offlineInteractionRules}\n${demoInstructions}\n${scenarioInstructions}\n必须满足的测试用例：${JSON.stringify(revision.scenarios)}\n错误：${JSON.stringify(revision.selfValidation)}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 12000)}\n${this.context(id, revision.snapshot, [revision.snapshot.pages.find((p) => p.id === revision.pageId)!.file, ...revision.files], revision.overrides)}`,
           signal,
+          "repair",
         );
         revision = this.patches(id, revision, this.json(text));
       } catch (error) {
@@ -835,7 +922,6 @@ export class SourceProjectService {
           "自动修复失败：" +
             (error instanceof Error ? error.message : String(error)),
         );
-        break;
       }
     }
     if (!lastHtml)
@@ -873,7 +959,6 @@ export class SourceProjectService {
           { ...original, snapshot: state.snapshot },
           signal,
         );
-        if (this.clarifications) this.requirePassed(checked.revision);
         this.create(
           id,
           state,
@@ -995,11 +1080,24 @@ export class SourceProjectService {
     const html = this.versions.read(id, versionId);
     if (!this.versions.details(id, versionId)?.sourceProject) return html;
     const revision = this.revision(id, versionId);
-    const overlay = readWorkflow(this.projects.context(id).workspace).datasets[
-      revision.pageId
-    ];
+    const datasets = readWorkflow(this.projects.context(id).workspace).datasets;
+    const overlay = datasets[revision.pageId];
+    const entities = new Map(
+      Object.values(datasets)
+        .flatMap((d) => d.demo?.entities ?? [])
+        .map((e) => [e.id, e]),
+    );
+    const demo = revision.mocks.demo
+      ? {
+          ...revision.mocks.demo,
+          entities: revision.mocks.demo.entities.map(
+            (e) => entities.get(e.id) ?? e,
+          ),
+        }
+      : undefined;
     if (
       !overlay &&
+      !entities.size &&
       html.includes(`data-produck-runtime="${sourceRuntimeVersion}"`)
     )
       return html;
@@ -1012,6 +1110,7 @@ export class SourceProjectService {
       ? {
           ...revision.mocks,
           ...overlay,
+          demo,
           responses: [
             ...overlay.responses,
             ...revision.mocks.responses.filter(
@@ -1022,7 +1121,7 @@ export class SourceProjectService {
             ),
           ],
         }
-      : revision.mocks;
+      : { ...revision.mocks, demo };
     return (
       await compilePage(
         root,
@@ -1107,7 +1206,7 @@ export class SourceProjectService {
         const text = await this.ask(
           id,
           state,
-          `对原型副本按用户需求修改，以产品流程为准，先复用已有页面；不得把关联已有页面改为新造表单。只返回 JSON {"patches":[{"path":"相对路径","before":"精确原文且唯一","after":"替换内容"}],"mocks":可选完整模拟数据对象（responses/session/local）}。不得修改未提供的文件；before 必须精确匹配，禁止重写编译包。元素 ID 由宿主注入，原文件没有该属性；根据标签、文件和用户描述定位。\n${offlineInteractionRules}\n用户明确改变的交互可更新完整 scenarios；保留不受本次需求影响的测试。${scenarioInstructions}\n已有用例：${JSON.stringify(revision.scenarios)}\n要求：${prompt}\n元素要求：${JSON.stringify(bound)}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 4000)}\n${this.context(id, revision.snapshot, paths, revision.overrides)}`,
+          `对原型副本按用户需求修改，以产品流程为准，先复用已有页面；不得把关联已有页面改为新造表单。只返回 JSON {"patches":[{"path":"相对路径","before":"精确原文且唯一","after":"替换内容"}],"mocks":可选完整模拟数据对象（responses/session/local）}。不得修改未提供的文件；before 必须精确匹配，禁止重写编译包。元素 ID 由宿主注入，原文件没有该属性；根据标签、文件和用户描述定位。\n${offlineInteractionRules}\n${demoInstructions}\n用户明确改变的交互可更新完整 scenarios；保留不受本次需求影响的测试。${scenarioInstructions}\n已有用例：${JSON.stringify(revision.scenarios)}\n要求：${prompt}\n元素要求：${JSON.stringify(bound)}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 4000)}\n${this.context(id, revision.snapshot, paths, revision.overrides)}`,
           signal,
         );
         const parsed = this.json(text);
@@ -1161,7 +1260,6 @@ export class SourceProjectService {
           signal,
         );
         signal.throwIfAborted();
-        if (this.clarifications) this.requirePassed(checked.revision);
         created = this.create(
           id,
           state,

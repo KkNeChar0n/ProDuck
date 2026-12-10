@@ -188,22 +188,25 @@ export function Workbench({
       desktop().workbench.onRoute((route) => {
         if (!state?.snapshot) return;
         const path = route.split("?")[0];
-        const targets = state.snapshot.pages.filter(
-          (p) =>
-            p.route === path ||
-            new RegExp(
-              "^" +
-                p.route
-                  .split("/")
-                  .map((s) =>
-                    s.startsWith(":")
-                      ? "[^/]+"
-                      : s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-                  )
-                  .join("/") +
-                "$",
-            ).test(path),
-        );
+        const exact = state.snapshot.pages.filter((p) => p.route === path);
+        const targets = exact.length
+          ? exact
+          : state.snapshot.pages.filter(
+              (p) =>
+                p.route === path ||
+                new RegExp(
+                  "^" +
+                    p.route
+                      .split("/")
+                      .map((s) =>
+                        s.startsWith(":")
+                          ? "[^/]+"
+                          : s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+                      )
+                      .join("/") +
+                    "$",
+                ).test(path),
+            );
         if (targets.length !== 1) {
           setError(
             "该跳转尚未确认对应页面，请在右侧说明目标；不会自动制作替代页面。",
@@ -846,7 +849,7 @@ export function Workbench({
                                   })
                                 }
                               >
-                                {version ? "重制" : "制作"}
+                                {version ? "重新编译" : "制作"}
                               </button>
                             )}
                             {workflow.phase === "understand" && (

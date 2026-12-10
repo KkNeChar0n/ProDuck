@@ -304,3 +304,27 @@ window.addEventListener("message", (event) => {
   )
     ipcRenderer.send("preview:route", event.data.route);
 });
+
+window.addEventListener("message", (event) => {
+  const d = event.data;
+  if (
+    event.source !== window ||
+    d?.type !== "produck-data-request" ||
+    !Number.isSafeInteger(d.id)
+  )
+    return;
+  void ipcRenderer
+    .invoke("preview:data", { url: d.url, method: d.method, body: d.body })
+    .then(
+      (result) =>
+        window.postMessage(
+          { type: "produck-data-result", id: d.id, ...result },
+          "*",
+        ),
+      (error) =>
+        window.postMessage(
+          { type: "produck-data-result", id: d.id, error: String(error) },
+          "*",
+        ),
+    );
+});

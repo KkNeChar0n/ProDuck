@@ -81,3 +81,33 @@ test("filled datasets preserve endpoint and field structure", async () => {
       /结构不一致/,
     );
 });
+
+test("entity data filling changes records but cannot change frozen action mappings", async () => {
+  const { validateDataset } =
+    await import("../src/source-project/data-fill.js");
+  const seed = {
+    responses: [],
+    demo: {
+      version: 1 as const,
+      entities: [{ id: "items", key: "id", rows: [{ id: 1, name: "demo" }] }],
+      handlers: [
+        {
+          url: "/items",
+          method: "get",
+          entity: "items",
+          action: "list" as const,
+          response: "$rows",
+        },
+      ],
+    },
+  };
+  const filled = structuredClone(seed);
+  filled.demo.entities[0].rows = [{ id: 2, name: "observed" }];
+  assert.doesNotThrow(() => validateDataset(seed, filled));
+  const altered = structuredClone(filled);
+  altered.demo.handlers[0].url = "/other";
+  assert.throws(() => validateDataset(seed, altered), /不能修改/);
+  const invalid = structuredClone(filled);
+  (invalid.demo.entities[0].rows[0] as any).token = "not-a-field";
+  assert.throws(() => validateDataset(seed, invalid), /字段结构/);
+});

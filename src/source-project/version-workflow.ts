@@ -247,7 +247,11 @@ export class VersionWorkflow {
       this.source.revision(id, w.baseline.candidates[pageId]).mocks,
       value,
     );
-    w.datasets[pageId] = { responses: value.responses };
+    delete w.datasets[pageId];
+    w.datasets[pageId] = {
+      responses: value.responses,
+      ...(value.demo ? { demo: value.demo } : {}),
+    };
     delete w.export;
     this.save(id, w);
   }

@@ -13,8 +13,12 @@ function executeStep(step: ScenarioStep) {
   };
   if (step.action === "expect-route")
     return {
-      ok: ((window as any).__produckCheckRoutes ?? []).includes(step.value),
-      detail: "关联跳转请求；目标页面的业务流程须单独自检",
+      ok: (window as any).__produckBundledCheck
+        ? (window as any).__produckCurrentRoute === step.value
+        : ((window as any).__produckCheckRoutes ?? []).includes(step.value),
+      detail: (window as any).__produckBundledCheck
+        ? "核对当前显示页面的实际路由"
+        : "关联跳转请求；目标页面的业务流程须单独自检",
     };
   let nodes: Element[];
   try {
@@ -33,7 +37,7 @@ function executeStep(step: ScenarioStep) {
   if (matches.length !== 1)
     return {
       ok: false,
-      detail: `选择器应唯一定位可见元素，实际 ${matches.length} 个：${step.selector}`,
+      detail: `选择器应唯一定位可见元素，实际 ${matches.length} 个：${step.selector}（匹配 ${nodes.length}，窗口 ${innerWidth}×${innerHeight}，首项 ${JSON.stringify(nodes[0]?.getBoundingClientRect())}）`,
     };
   const el = matches[0] as HTMLInputElement;
   if (step.action === "expect-visible") return { ok: true, detail: "元素可见" };
@@ -59,8 +63,11 @@ function executeStep(step: ScenarioStep) {
   if (!top || !(el === top || el.contains(top)))
     return { ok: false, detail: "目标被弹窗或其他元素遮挡" };
   if (step.action === "click") {
+    const write = /保存|提交|确认新增|确认添加|确认创建/.test(
+      el.textContent ?? "",
+    );
     el.click();
-    return { ok: true, detail: "已点击" };
+    return { ok: true, detail: "已点击", write };
   }
   if (step.action === "check") {
     if (!["checkbox", "radio"].includes(el.type))
@@ -125,9 +132,11 @@ export async function runScenarios(
         ? await Promise.all(assertions.map(apply))
         : [];
     let failed = false;
+    let wrote = false;
     for (const step of scenario.steps) {
       signal.throwIfAborted();
       let result = await apply(step);
+      if (result.write) wrote = true;
       if (step.action.startsWith("expect-")) {
         const until = Date.now() + 2200;
         while (!result.ok && Date.now() < until) {
@@ -147,9 +156,36 @@ export async function runScenarios(
         detail: result.detail,
       });
       if (!result.ok) {
-        errors.push(`${scenario.name}：${result.detail}`);
+        const context = await evaluate(
+          "({route:window.__produckCurrentRoute,text:document.querySelector('#app')?.innerText?.slice(0,500)})",
+        );
+        errors.push(
+          `${scenario.name}：${result.detail}；当前页面：${JSON.stringify(context)}`,
+        );
         failed = true;
         break;
+      }
+    }
+    if (!failed && scenario.purpose === "flow" && wrote) {
+      const values = scenario.steps
+        .filter((s) => s.action === "fill" && s.value)
+        .map((s) => s.value!);
+      const outputs = assertions.filter(
+        (s) =>
+          ["expect-text", "expect-value"].includes(s.action) &&
+          values.some((value) => s.value?.includes(value)),
+      );
+      const durable = await evaluate(
+        `(()=>{const steps=${JSON.stringify(outputs)};return steps.some(s=>{try{return [...document.querySelectorAll(s.selector)].some(e=>{const r=e.getBoundingClientRect();return r.width&&r.height&&!e.closest('[role="alert"],[role="status"],[aria-live],.toast,.el-message,.ant-message,.notification')&&!/成功|仅预览|模拟成功/.test(e.textContent||'')&&!(e.matches('input,textarea')&&document.activeElement===e)})}catch{return false}})})()`,
+      );
+      if (!durable) {
+        const message = `${scenario.name}：保存后必须在列表、详情或重新打开的编辑页读回唯一输入，成功提示不能作为数据写入证明`;
+        errors.push(message);
+        report.push({
+          label: scenario.name,
+          status: "failed",
+          detail: message,
+        });
       }
     }
     if (!failed && scenario.purpose === "flow" && initial.every((r) => r.ok)) {

@@ -1,4 +1,8 @@
 import {
+  createOfflineApi,
+  type DemoStore,
+} from "../source-project/offline-api.js";
+import {
   previewCookieBootstrap,
   previewRuntimeBootstrap,
 } from "../prototypes/preview-environment.js";
@@ -25,9 +29,33 @@ export class PrototypeSurface {
   private camera?: CanvasCamera;
   private clip?: SurfaceBounds;
   private dragging = false;
+  private demoStore: DemoStore = new Map();
+  private demoScope?: string;
+  private demoRequest?: ReturnType<typeof createOfflineApi>;
   constructor(private getWindow: () => BrowserWindow | null) {
     ipcMain.on("preview:canvas-gesture", this.gesture);
     ipcMain.on("preview:route", this.route);
+    ipcMain.handle("preview:data", (event, input) => {
+      if (
+        event.sender !== this.view?.webContents ||
+        event.senderFrame !== this.view.webContents.mainFrame ||
+        !input ||
+        typeof input.url !== "string" ||
+        input.url.length > 4000 ||
+        typeof input.method !== "string"
+      )
+        throw new Error("无效原型数据请求");
+      try {
+        if (!this.demoRequest) throw new Error("本地数据尚未初始化");
+        return {
+          value: this.demoRequest(input.url, input.method, input.body).data,
+        };
+      } catch (error) {
+        return {
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    });
   }
   private route = (event: IpcMainEvent, route: unknown) => {
     if (
@@ -86,15 +114,34 @@ export class PrototypeSurface {
     this.detachGuard?.();
     ipcMain.removeListener("preview:canvas-gesture", this.gesture);
     ipcMain.removeListener("preview:route", this.route);
+    ipcMain.removeHandler("preview:data");
   }
 
-  async load(html: string, viewport?: { width: number; height: number }) {
+  async load(
+    html: string,
+    viewport?: { width: number; height: number },
+    session?: { scope: string; route?: string },
+  ) {
     this.close();
     const win = this.getWindow();
     if (!win || win.isDestroyed()) throw new Error("窗口已关闭");
+    if (!session?.route || this.demoScope !== session.scope)
+      this.demoStore = new Map();
+    this.demoScope = session?.scope;
+    const raw = html.match(
+      /<script id="produck-demo-config" type="application\/json">([\s\S]*?)<\/script>/,
+    )?.[1];
+    const config = raw ? JSON.parse(raw) : undefined;
+    this.demoRequest = config
+      ? createOfflineApi(config.responses, config.demo, this.demoStore)
+      : undefined;
+    const initial = JSON.stringify(session?.route ?? "").replace(
+      /</g,
+      "\\u003c",
+    );
     const host = win.webContents;
     const partition = `produck-preview-${randomUUID()}`;
-    const document = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"><script>${previewCookieBootstrap}${previewRuntimeBootstrap}</script></head><body>${html}</body></html>`;
+    const document = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"><script>window.__produckSharedData=${!!config};window.__produckInitialRoute=${initial};${previewCookieBootstrap}${previewRuntimeBootstrap}</script></head><body>${html}</body></html>`;
     const preload = fileURLToPath(
       new URL("./preview-preload.cjs", import.meta.url),
     );

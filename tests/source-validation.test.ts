@@ -429,3 +429,111 @@ test("scenario preparation recovers malformed JSON and honors cancellation", asy
     f.close();
   }
 });
+
+test("technical test planning and repair never enter product clarification, even when model asks to reduce acceptance", async () => {
+  const f = fixture();
+  const originalFetch = globalThis.fetch;
+  try {
+    // Exercise the actual ask implementation instead of the fixture override.
+    delete (f.source as any).ask;
+    let preflights = 0,
+      questions = 0,
+      calls = 0;
+    (f.source as any).clarifications = {
+      ensure: async () => {
+        preflights++;
+        throw Error("must not ask");
+      },
+      inspect: () => {
+        questions++;
+        throw Error("must not ask");
+      },
+    };
+    (f.source as any).models = {
+      request: async (_id: string, prompt: string, signal: AbortSignal) => ({
+        provider: "openai-compatible",
+        endpoint: "http://127.0.0.1:1/v1",
+        model: "fixture",
+        token: "fixture",
+        prompt,
+        signal,
+      }),
+    };
+    globalThis.fetch = async () => {
+      calls++;
+      const content = JSON.stringify(
+        calls === 1
+          ? { clarification: { question: "能否接受仅预览？" } }
+          : { patches: [] },
+      );
+      return new Response(
+        "data: " +
+          JSON.stringify({ choices: [{ delta: { content } }] }) +
+          "\n\ndata: [DONE]\n\n",
+        { headers: { "Content-Type": "text/event-stream" } },
+      );
+    };
+    const state = {
+      ...f.source.state(f.id),
+      task: { state: "running", action: "validate", baselineId: "fixture" },
+    };
+    for (const phase of ["repair", "test-plan"]) {
+      const result = await (f.source as any).ask(
+        f.id,
+        state,
+        "PRODUCK_SELF_REPAIR\n已明确新增应写入列表",
+        new AbortController().signal,
+        phase,
+      );
+      assert.deepEqual(JSON.parse(result), { patches: [] });
+    }
+    assert.equal(calls, 3);
+    assert.equal(preflights, 0);
+    assert.equal(questions, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    f.close();
+  }
+});
+
+test("test planning failure enters interaction repair and preserves a failed candidate if repair is exhausted", async () => {
+  const f = fixture();
+  let repairs = 0;
+  try {
+    (f.source as any).clarifications = {
+      assertAvailable() {},
+      finish() {},
+      failOperation() {},
+    };
+    (f.source as any).ask = async (
+      _id: string,
+      _state: unknown,
+      prompt: string,
+      _signal: AbortSignal,
+      phase: string,
+    ) => {
+      if (prompt.startsWith("PRODUCK_TEST_PLAN")) {
+        assert.equal(phase, "test-plan");
+        throw Error("缺少完整交互，不能生成可执行用例");
+      }
+      if (prompt.startsWith("PRODUCK_SELF_REPAIR")) {
+        assert.equal(phase, "repair");
+        repairs++;
+        return JSON.stringify({ patches: [] });
+      }
+      return JSON.stringify({ responses: [] });
+    };
+    const p = f.source.state(f.id).snapshot!.pages[0];
+    const result = await f.source.generate(f.id, p.id);
+    assert.equal(repairs, 2);
+    assert.equal(result.task?.state, "failed");
+    assert.match(result.task!.message, /已保留失败候选/);
+    assert(result.candidates[p.id]);
+    assert.throws(
+      () => f.source.assertValidated(f.id, result.candidates[p.id]),
+      /自检修复/,
+    );
+  } finally {
+    f.close();
+  }
+});

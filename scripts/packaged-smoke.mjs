@@ -57,6 +57,7 @@ try {
     "desktop-smoke.cjs",
     "feishu-fixture.cjs",
     "prototype-validation-smoke.cjs",
+    "demo-data-smoke.cjs",
   ])
     cpSync(resolve("scripts", file), join(appRoot, "scripts", file));
   mkdirSync(join(work, "tests/fixtures"), { recursive: true });
@@ -78,6 +79,10 @@ try {
     env,
   });
   pkg.main = "scripts/prototype-validation-smoke.cjs";
+  writeFileSync(packagePath, JSON.stringify(pkg));
+  run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
+  run(join(bundle, "Contents/MacOS/Electron"), [], { cwd: work, env });
+  pkg.main = "scripts/demo-data-smoke.cjs";
   writeFileSync(packagePath, JSON.stringify(pkg));
   run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
   run(join(bundle, "Contents/MacOS/Electron"), [], { cwd: work, env });

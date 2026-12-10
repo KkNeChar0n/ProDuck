@@ -4,8 +4,9 @@ import {
   removeGateMarkup,
   removeGateImports,
 } from "./gate-scenarios.js";
-export const sourceRuntimeVersion = "scenario-validation-3";
-import { createOfflineApi } from "./offline-api.js";
+export const sourceRuntimeVersion = "shared-demo-data-4";
+import { createOfflineApi, type DemoData } from "./offline-api.js";
+import { installOfflineClient } from "./offline-browser.js";
 import { prototypeCsp } from "../prototypes/policy.js";
 import { build, type Plugin } from "esbuild";
 import {
@@ -33,6 +34,7 @@ const vendors = new Set([
   "@fortawesome/fontawesome-free",
 ]);
 export interface SourceMocks {
+  demo?: DemoData;
   responses: { url: string; method?: string; data: unknown }[];
   session?: Record<string, string>;
   local?: Record<string, string>;
@@ -117,11 +119,11 @@ const route={path:${JSON.stringify(page.route)},name:${JSON.stringify(page.route
 const linkedRoutes=${JSON.stringify(snapshot.pages.filter((p) => p.id !== page.id && p.kind !== "gate").map((p) => ({ path: p.route, name: p.routeName ?? p.route.slice(1) })))};
 const router=createRouter({history:createMemoryHistory(),routes:[...linkedRoutes,${snapshot.layout ? `{path:'/',component:Layout,children:[route]}` : "route"}]});
 const originalAddRoute=router.addRoute.bind(router);router.addRoute=(...args)=>{const added=args[args.length-1];if(added?.component&&typeof added.path==='string')for(const linked of linkedRoutes)if(linked.path.toLowerCase()===added.path.toLowerCase()&&router.hasRoute(linked.name))router.removeRoute(linked.name);return originalAddRoute(...args)};
-router.afterEach(to=>window.dispatchEvent(new CustomEvent('produck-route-observed',{detail:to.fullPath})));
+router.afterEach(to=>{window.__produckCurrentRoute=to.fullPath;window.dispatchEvent(new CustomEvent('produck-route-observed',{detail:to.fullPath}))});
 router.beforeEach(to=>{if(to.name!==${JSON.stringify(page.routeName ?? page.route.slice(1))}&&!to.matched.some(record=>record.components?.default)){window.parent.postMessage({type:'produck-route',route:to.fullPath},'*');return false}}); window.addEventListener('message',event=>{if(event.source!==window.parent||event.data?.type!=='produck-route-context')return;try{const url=new URL(event.data.route,'https://prototype.invalid');const route=url.hash.startsWith('#/')?url.hash.slice(1):url.pathname+url.search;const query=Object.fromEntries(new URLSearchParams(route.split('?')[1]||''));const target=router.resolve({path:route.split('?')[0]});router.replace({path:target.name===${JSON.stringify(page.routeName ?? page.route.slice(1))}?target.path:router.currentRoute.value.path,query})}catch{}}); export default router;`;
   const mocksJson = JSON.stringify(mocks).replace(/</g, "\\u003c");
   const axios = `import axios from ${JSON.stringify(require.resolve("axios/dist/browser/axios.cjs"))};
-axios.defaults.adapter=async config=>{const result=window.__produckOfflineRequest(String(config.url||''),String(config.method||'get'),config.data);return {data:result,status:200,statusText:'OK',headers:{},config,request:{responseType:config.responseType}}}; export default axios; export const {AxiosError,CancelToken,isCancel,isAxiosError}=axios;`;
+axios.defaults.adapter=async config=>{const url=new URL(String(config.url||''),'https://produck-preview.invalid');for(const [k,v] of Object.entries(config.params||{}))if(v!==undefined&&v!==null)url.searchParams.set(k,String(v));const result=await window.__produckOfflineRequest(url.href,String(config.method||'get'),config.data);return {data:result,status:200,statusText:'OK',headers:{},config,request:{responseType:config.responseType}}}; export default axios; export const {AxiosError,CancelToken,isCancel,isAxiosError}=axios;`;
   const plugin: Plugin = {
     name: "produck-source",
     setup(b) {
@@ -220,7 +222,7 @@ axios.defaults.adapter=async config=>{const result=window.__produckOfflineReques
               ? router
               : args.path === "produck-axios"
                 ? axios
-                : `import {createApp,h} from 'vue';import {createPinia} from 'pinia';import {RouterView} from 'vue-router';import router from 'produck-router';${snapshot.styles.map((s) => `import ${JSON.stringify(s.startsWith("src/") ? "@/" + s.slice(4) : s)};`).join("")}const app=createApp({render:()=>h(RouterView)});app.use(createPinia());app.use(router);app.config.errorHandler=e=>window.dispatchEvent(new CustomEvent('produck-runtime-note',{detail:String(e)}));router.push(${JSON.stringify(page.route)}).then(()=>{app.mount('#app');window.__produckMounted=true});`,
+                : `import {createApp,h} from 'vue';import {createPinia} from 'pinia';import {RouterView} from 'vue-router';import router from 'produck-router';${snapshot.styles.map((s) => `import ${JSON.stringify(s.startsWith("src/") ? "@/" + s.slice(4) : s)};`).join("")}const app=createApp({render:()=>h(RouterView)});app.use(createPinia());app.use(router);app.config.errorHandler=e=>window.dispatchEvent(new CustomEvent('produck-runtime-note',{detail:String(e)}));router.push(window.__produckInitialRoute||${JSON.stringify(page.route)}).then(()=>{app.mount('#app');window.__produckMounted=true});`,
         loader: "js",
       }));
       b.onLoad({ filter: /.*/, namespace: "vendor-css" }, (args) => {
@@ -396,11 +398,11 @@ axios.defaults.adapter=async config=>{const result=window.__produckOfflineReques
     },
     logLevel: "silent",
   });
-  const offlineBootstrap = `(()=>{const request=(${createOfflineApi.toString()})(${mocksJson}.responses);const banner=document.getElementById('produck-offline-banner');window.__produckOfflineRequest=(url,method,body)=>{const result=request(url,method,body);if(banner)banner.textContent=result.fallback?'本地模拟：已返回演示结果，未发送真实请求':'本地模拟：提交不写入后台、不发送短信';return result.data};const nativeFetch=window.fetch.bind(window);window.fetch=async(input,options={})=>{const url=typeof input==='string'?input:input.url;if(/^(data:|blob:)/.test(url))return nativeFetch(input,options);const body=options.body??(input instanceof Request?await input.clone().text():undefined);return new Response(JSON.stringify(window.__produckOfflineRequest(url,options.method??input.method??'get',body)),{status:200,headers:{'Content-Type':'application/json'}})}})();`;
+  const offlineBootstrap = `(${installOfflineClient.toString()})((${createOfflineApi.toString()})(${mocksJson}.responses,${mocksJson}.demo));`;
   const bootstrap = `(()=>{const mocks=${mocksJson};for(const [key,seed]of [['sessionStorage',mocks.session],['localStorage',mocks.local]]){const data={...seed};Object.defineProperty(window,key,{value:{getItem:k=>data[k]??null,setItem:(k,v)=>data[k]=String(v),removeItem:k=>delete data[k],clear:()=>Object.keys(data).forEach(k=>delete data[k]),key:i=>Object.keys(data)[i]??null,get length(){return Object.keys(data).length}}})}window.addEventListener('produck-navigation-note',e=>{const el=document.getElementById('produck-notice');el.textContent=String(e.detail);el.hidden=false});window.addEventListener('produck-runtime-note',e=>{const el=document.getElementById('produck-notice');el.textContent=String(e.detail);el.hidden=false});const bind=()=>{const counts={};document.querySelectorAll('[data-produck-source]').forEach(el=>{const base=el.getAttribute('data-produck-source');const n=counts[base]||0;counts[base]=n+1;const id=base+(n?'--'+n:'');if(el.getAttribute('data-produck-id')!==id)el.setAttribute('data-produck-id',id)})};new MutationObserver(bind).observe(document.getElementById('app'),{childList:true,subtree:true});window.addEventListener('unhandledrejection',e=>window.dispatchEvent(new CustomEvent('produck-runtime-note',{detail:String(e.reason)})));})();`;
   const safe = (s: string) => s.replace(/<\/script/gi, "<\\/script");
   return {
-    html: `<!doctype html><html data-produck-runtime="${sourceRuntimeVersion}"><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${styles.join("\n").replace(/<\/style/gi, "")}</style></head><body><div id="app"></div><div id="produck-offline-banner" style="position:fixed;bottom:8px;left:8px;z-index:2147483646;max-width:420px;pointer-events:none;background:#eef3e8;color:#43553c;padding:6px 8px;border-radius:5px;font:12px sans-serif">本地模拟：提交不写入后台、不发送短信</div><div id="produck-notice" hidden style="position:fixed;bottom:8px;right:8px;z-index:2147483647;max-width:450px;background:#fff3d6;padding:8px;font:12px sans-serif"></div><script>${safe(offlineBootstrap)}</script><script>${safe(bootstrap)}</script><script>${safe(result.outputFiles![0].text)}</script></body></html>`,
+    html: `<!doctype html><html data-produck-runtime="${sourceRuntimeVersion}"><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${styles.join("\n").replace(/<\/style/gi, "")}</style></head><body><div id="app"></div><div id="produck-offline-banner" style="position:fixed;bottom:8px;left:8px;z-index:2147483646;max-width:420px;pointer-events:none;background:#eef3e8;color:#43553c;padding:6px 8px;border-radius:5px;font:12px sans-serif">演示数据仅在当前原型中生效，整体刷新后恢复</div><div id="produck-notice" hidden style="position:fixed;bottom:8px;right:8px;z-index:2147483647;max-width:450px;background:#fff3d6;padding:8px;font:12px sans-serif"></div><script id="produck-demo-config" type="application/json">${mocksJson}</script><script>${safe(offlineBootstrap)}</script><script>${safe(bootstrap)}</script><script>${safe(result.outputFiles![0].text)}</script></body></html>`,
     elements,
     files: [...used],
   };

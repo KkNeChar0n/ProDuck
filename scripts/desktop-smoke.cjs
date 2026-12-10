@@ -50,16 +50,41 @@ let server,
 const mocks = {
   responses: [
     {
-      url: "/items",
-      method: "get",
-      data: [
-        { id: 1, name: "示例客户" },
-        { id: 2, name: "客户乙" },
-        { id: 3, name: "客户丙" },
-      ],
+      url: "/offline-submit-not-configured",
+      method: "post",
+      data: { success: true },
     },
-    { url: "/items", method: "post", data: { id: 4, name: "新增成功" } },
   ],
+  demo: {
+    version: 1,
+    entities: [
+      {
+        id: "customers",
+        key: "id",
+        rows: [
+          { id: 1, name: "示例客户" },
+          { id: 2, name: "客户乙" },
+          { id: 3, name: "客户丙" },
+        ],
+      },
+    ],
+    handlers: [
+      {
+        url: "/items",
+        method: "get",
+        entity: "customers",
+        action: "list",
+        response: "$rows",
+      },
+      {
+        url: "/items",
+        method: "post",
+        entity: "customers",
+        action: "create",
+        response: "$record",
+      },
+    ],
+  },
 };
 async function wait(check, label = "condition") {
   for (let i = 0; i < 180; i++) {
@@ -145,7 +170,7 @@ async function wait(check, label = "condition") {
                   {
                     action: "expect-text",
                     selector: ".customer-row:nth-of-type(4)",
-                    value: "新增成功",
+                    value: "演示新增",
                   },
                 ],
               },
@@ -478,7 +503,7 @@ async function wait(check, label = "condition") {
   const beforeRemake = version,
     beforeRemakeRequests = requestCount;
   await wc.executeJavaScript(
-    "Array.from(document.querySelectorAll('.source-page button')).find(b=>b.textContent.trim()==='重制').click()",
+    "Array.from(document.querySelectorAll('.source-page button')).find(b=>b.textContent.trim()==='重新编译').click()",
   );
   await wait(async () => {
     const state = await invoke("sourceProject.state", id);
@@ -521,19 +546,22 @@ async function wait(check, label = "condition") {
     () => preview().executeJavaScript("document.querySelector('dialog').open"),
     "dialog",
   );
+  await preview().executeJavaScript(
+    "(()=>{const e=document.querySelector('#name');e.value='本地新增客户';e.dispatchEvent(new Event('input',{bubbles:true}))})()",
+  );
   await preview().executeJavaScript("document.querySelector('#save').click()");
   await wait(
     () =>
       preview().executeJavaScript(
-        "document.body.innerText.includes('新增成功')",
+        "document.body.innerText.includes('本地新增客户')",
       ),
     "mock save",
   );
   assert(
     await preview().executeJavaScript(
-      "fetch('https://example.com/not-connected',{method:'POST',body:JSON.stringify({name:'demo'})}).then(r=>r.json()).then(r=>r.success===true&&r.data.name==='demo')",
+      "fetch('https://example.com/offline-submit-not-configured',{method:'POST',body:JSON.stringify({name:'demo'})}).then(r=>r.json()).then(r=>r.success===true)",
     ),
-    "fetch stays local and succeeds without backend",
+    "explicit external-check simulation stays local without backend",
   );
   assert(
     await preview().executeJavaScript(
@@ -707,6 +735,18 @@ async function wait(check, label = "condition") {
     2,
     "pages displayed in separate module groups",
   );
+  await preview().executeJavaScript("document.querySelector('#add').click()");
+  await preview().executeJavaScript(
+    "(()=>{const e=document.querySelector('#name');e.value='跨页保留记录';e.dispatchEvent(new Event('input',{bubbles:true}))})()",
+  );
+  await preview().executeJavaScript("document.querySelector('#save').click()");
+  await wait(
+    () =>
+      preview()?.executeJavaScript(
+        "document.body.innerText.includes('跨页保留记录')",
+      ),
+    "local create before navigating",
+  );
   const beforeRouteRequests = requestCount;
   await preview().executeJavaScript(
     "document.querySelector('#to-report').click()",
@@ -717,6 +757,12 @@ async function wait(check, label = "condition") {
         "document.querySelector('#route-from')?.textContent==='customers'",
       ),
     "existing candidate and route query reused",
+  );
+  assert(
+    await preview().executeJavaScript(
+      "window.__produckOfflineRequest('/items','get').then(rows=>rows.some(r=>r.name==='跨页保留记录'))",
+    ),
+    "workbench pages share the same session records",
   );
   assert.equal(
     requestCount,
@@ -1144,13 +1190,17 @@ async function wait(check, label = "condition") {
     id,
     pageId,
     JSON.stringify({
-      responses: [
-        {
-          url: "/items",
-          method: "get",
-          data: [{ id: 8, name: "数据填充客户" }],
-        },
-      ],
+      responses: [],
+      demo: {
+        ...mocks.demo,
+        entities: [
+          {
+            id: "customers",
+            key: "id",
+            rows: [{ id: 8, name: "数据填充客户" }],
+          },
+        ],
+      },
     }),
   );
   assert.deepEqual(
@@ -1265,6 +1315,13 @@ async function wait(check, label = "condition") {
       ),
     "back restores page",
   );
+  await wait(
+    () =>
+      exportedFrame()?.executeJavaScript(
+        "!!window.__produckNavigationReady && !!window.__produckMounted",
+      ),
+    "back page fully loaded",
+  );
   await exportedFrame().executeJavaScript(
     `(()=>{const a=document.createElement('a');a.href='/live/reports';a.textContent='报表';document.body.appendChild(a);a.click()})()`,
   );
@@ -1277,6 +1334,13 @@ async function wait(check, label = "condition") {
   );
   await exportedWc.executeJavaScript(
     "document.querySelector('#nav-back').click()",
+  );
+  await wait(
+    () =>
+      exportedFrame()?.executeJavaScript(
+        "!!window.__produckNavigationReady && !!window.__produckMounted",
+      ),
+    "back page ready for missing link",
   );
   await exportedFrame().executeJavaScript(
     `parent.postMessage({type:'produck-route',route:'/missing'},'*')`,

@@ -666,6 +666,16 @@ export function registerWorkbenchIpc(
         await preview.load(
           html,
           versions.details(id, versionId)?.page?.viewport,
+          {
+            scope: id,
+            route:
+              typeof route === "string" &&
+              route.startsWith("/") &&
+              !route.startsWith("//") &&
+              route.length <= 2000
+                ? route
+                : undefined,
+          },
         );
       } catch (error) {
         if (sequence !== previewLoadSequence) return null;

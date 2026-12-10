@@ -251,6 +251,36 @@ app.on("window-all-closed", () => {});
     "empty initial list is not usable demonstration data",
   );
   assert(empty.errors.some((e) => e.includes("演示记录")));
+  const toastOnly = await validatePrototype(
+    scenarioHtml.replace(
+      "rows.appendChild(row);",
+      "const toast=document.createElement('p');toast.id='toast';toast.setAttribute('role','status');toast.textContent='新增测试记录保存成功';document.body.appendChild(toast);",
+    ),
+    new AbortController().signal,
+    [
+      scenarioPlan[0],
+      scenarioPlan[1],
+      {
+        name: "仅成功提示",
+        purpose: "flow",
+        steps: [
+          { action: "click", selector: "#add" },
+          { action: "fill", selector: "#entry-name", value: "新增测试记录" },
+          { action: "click", selector: "#submit" },
+          {
+            action: "expect-text",
+            selector: "#toast",
+            value: "新增测试记录保存成功",
+          },
+        ],
+      },
+    ],
+  );
+  assert.equal(toastOnly.status, "failed");
+  assert(
+    toastOnly.errors.some((e) => e.includes("成功提示不能作为")),
+    JSON.stringify(toastOnly),
+  );
   console.log(
     "PASS scenario outcomes: seeded data, required validation, saved record, isolated retries, no-op rejection and stale assertion rejection",
   );

@@ -34,6 +34,7 @@ export const validatePrototype: PrototypeValidator = async (
     },
   });
   const wc = window.webContents;
+  const bundled = html.includes('data-produck-bundle="true"');
   const report: PrototypeValidation = {
     status: "passed",
     runtimeVersion: sourceRuntimeVersion,
@@ -77,6 +78,19 @@ export const validatePrototype: PrototypeValidator = async (
   signal.addEventListener("abort", close, { once: true });
   const evaluate = async (code: string) => {
     signal.throwIfAborted();
+    if (bundled) {
+      const name = await wc.executeJavaScript(
+        "document.querySelector('#stage iframe:not([hidden])')?.name",
+      );
+      const frame = wc.mainFrame.framesInSubtree
+        .filter((f) => f.name === name)
+        .at(-1);
+      if (!frame) return undefined;
+      return frame.executeJavaScript(
+        "window.__produckBundledCheck=true;window.__produckCheckVisible=e=>{const r=e.getBoundingClientRect();return !!(r.width&&r.height)&&getComputedStyle(e).visibility!=='hidden'};" +
+          code,
+      );
+    }
     return wc.executeJavaScript(code);
   };
   const state = () =>
@@ -97,16 +111,22 @@ export const validatePrototype: PrototypeValidator = async (
     return s;
   };
   try {
-    const document = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"><script>${previewCookieBootstrap}${previewRuntimeBootstrap}window.__produckCheckRoutes=[];window.addEventListener('message',e=>{if(e.source===window&&e.data?.type==='produck-route')window.__produckCheckRoutes.push(e.data.route)});window.addEventListener('produck-route-observed',e=>window.__produckCheckRoutes.push(e.detail));window.alert=()=>{};window.confirm=()=>true;window.prompt=(_,value="")=>value;window.__produckCheckVisible=e=>{const r=e.getBoundingClientRect();if(!r.width||!r.height||getComputedStyle(e).visibility==='hidden')return false;const x=Math.max(0,Math.min(innerWidth-1,r.left+r.width/2)),y=Math.max(0,Math.min(innerHeight-1,r.top+r.height/2));const top=document.elementFromPoint(x,y);return !!top&&(top===e||e.contains(top))};</script></head><body>${html}</body></html>`;
+    const document = bundled
+      ? html
+      : `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${prototypeCsp}"><script>${previewCookieBootstrap}${previewRuntimeBootstrap}window.__produckCheckRoutes=[];window.addEventListener('message',e=>{if(e.source===window&&e.data?.type==='produck-route')window.__produckCheckRoutes.push(e.data.route)});window.addEventListener('produck-route-observed',e=>window.__produckCheckRoutes.push(e.detail));window.alert=()=>{};window.confirm=()=>true;window.prompt=(_,value="")=>value;window.__produckCheckVisible=e=>{const r=e.getBoundingClientRect();if(!r.width||!r.height||getComputedStyle(e).visibility==='hidden')return false;const x=Math.max(0,Math.min(innerWidth-1,r.left+r.width/2)),y=Math.max(0,Math.min(innerHeight-1,r.top+r.height/2));const top=document.elementFromPoint(x,y);return !!top&&(top===e||e.contains(top))};</script></head><body>${html}</body></html>`;
     const reload = async () => {
       await wc.loadURL(
         "data:text/html;charset=utf-8," + encodeURIComponent(document),
       );
       for (let i = 0; i < 20; i++) {
         const s = await state();
-        if (s.mounted) break;
+        if (s?.mounted) break;
         await pause(100);
       }
+      if (bundled)
+        await evaluate(
+          "window.__produckCheckVisible=e=>{const r=e.getBoundingClientRect();return !!(r.width&&r.height)&&getComputedStyle(e).visibility!=='hidden'};window.__produckBundledCheck=true",
+        );
       await pause(250);
     };
     await reload();
@@ -212,7 +232,7 @@ export const validatePrototype: PrototypeValidator = async (
       );
       scenarioErrors.forEach((e) => errors.add(e));
       report.scenarioCount = plan.length;
-      report.coverage = `已执行 ${plan.length} 个独立场景（演示数据、主流程及校验，以检查步骤为准）；跨页仅确认跳转请求，目标页单独自检。未覆盖的业务分支仍需人工验收。`;
+      report.coverage = `已执行 ${plan.length} 个独立场景（演示数据、主流程及校验，以检查步骤为准）；${bundled ? "已在汇总原型内执行真实页面跳转与结果断言" : "跨页仅确认跳转请求，目标页尚需汇总验证"}。未覆盖的业务分支仍需人工验收。`;
     }
   } catch (error) {
     signal.throwIfAborted();
