@@ -95,7 +95,7 @@ export const validatePrototype: PrototypeValidator = async (
   };
   const state = () =>
     evaluate(
-      `(()=>{const app=document.querySelector('#app');const marker=document.querySelector('#produck-runtime-issue')?.getAttribute('content');const visible=window.__produckCheckVisible;return {mounted:!!window.__produckMounted,text:app?.innerText?.slice(0,18000),nodes:app?.querySelectorAll('*').length||0,error:marker,inputs:[...document.querySelectorAll('input,textarea,select')].filter(visible).length}})()`,
+      `(()=>{const app=window.__produckIndependent?document.body:document.querySelector('#app');const marker=document.querySelector('#produck-runtime-issue')?.getAttribute('content');const visible=window.__produckCheckVisible;return {mounted:!!window.__produckMounted,text:app?.innerText?.slice(0,18000),nodes:app?.querySelectorAll('*').length||0,error:marker,inputs:[...document.querySelectorAll('input,textarea,select')].filter(visible).length}})()`,
     );
   const inspect = async (label: string) => {
     await pause(250);

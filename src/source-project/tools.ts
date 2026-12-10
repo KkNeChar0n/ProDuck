@@ -36,7 +36,7 @@ export function sourceProjectTools(service: SourceProjectService): AgentTool[] {
       description: {
         name: "generate_source_page",
         description:
-          "编译一个已导入源码页面，生成模拟数据和候选；须先审核理解与上一页",
+          "依据当前页面参考生成独立HTML及前端演示数据；须先审核理解与上一页",
         args: { pageId: "string" },
         required: ["pageId"],
         approval: true,
@@ -52,7 +52,7 @@ export function sourceProjectTools(service: SourceProjectService): AgentTool[] {
     {
       description: {
         name: "edit_source_page",
-        description: "按要求修改当前版本源码副本并重新编译候选，原仓库不变",
+        description: "按要求修改当前独立原型副本，保留原版本与原仓库",
         args: { versionId: "string", change: "string" },
         required: ["versionId", "change"],
         approval: true,

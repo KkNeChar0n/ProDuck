@@ -117,6 +117,9 @@ export class DataBrowser {
     private profile: string,
     private executable = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   ) {}
+  get available() {
+    return !!this.child && !!this.port;
+  }
   async open(url: string) {
     const valid = safeDataUrl(url);
     this.origin = new URL(valid).origin;
@@ -255,6 +258,24 @@ export class DataBrowser {
       }
     });
     return sample;
+  }
+  async visual(signal: AbortSignal) {
+    const sample = await this.sample(signal);
+    const client = this.client!;
+    const result = await client.send("Runtime.evaluate", {
+      returnByValue: true,
+      expression: `JSON.stringify({viewport:{width:innerWidth,height:innerHeight,pixelRatio:devicePixelRatio},elements:Array.from(document.querySelectorAll('header,nav,aside,main,section,h1,h2,h3,table,th,td,label,input,select,textarea,button,a,[role="dialog"]')).filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.top<innerHeight&&r.bottom>0}).slice(0,160).map(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return {tag:e.tagName,text:(e.innerText||e.getAttribute('aria-label')||e.getAttribute('placeholder')||'').slice(0,120),type:e.getAttribute('type'),required:e.required,rect:[r.x,r.y,r.width,r.height].map(Math.round),color:s.color,background:s.backgroundColor,font:s.font,border:s.border,padding:s.padding}})})`,
+    });
+    const shot = await client.send("Page.captureScreenshot", {
+      format: "png",
+      captureBeyondViewport: false,
+    });
+    signal.throwIfAborted();
+    return {
+      sample,
+      layout: String(result.result?.value || "[]"),
+      screenshot: String(shot.data || ""),
+    };
   }
   async navigate(url: string, signal: AbortSignal) {
     if (signal.aborted) throw new Error("采集已停止");

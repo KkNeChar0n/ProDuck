@@ -58,6 +58,7 @@ try {
     "feishu-fixture.cjs",
     "prototype-validation-smoke.cjs",
     "demo-data-smoke.cjs",
+    "independent-prototype-smoke.cjs",
   ])
     cpSync(resolve("scripts", file), join(appRoot, "scripts", file));
   mkdirSync(join(work, "tests/fixtures"), { recursive: true });
@@ -86,8 +87,13 @@ try {
   writeFileSync(packagePath, JSON.stringify(pkg));
   run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
   run(join(bundle, "Contents/MacOS/Electron"), [], { cwd: work, env });
+  pkg.main = "scripts/independent-prototype-smoke.cjs";
+  writeFileSync(packagePath, JSON.stringify(pkg));
+  run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
+  run(join(bundle, "Contents/MacOS/Electron"), [], { cwd: work, env });
   verifyRuntime(appRoot, manifest);
   for (const name of [
+    "independent-prototype.png",
     "page-navigation-panel.png",
     "page-navigation-export.png",
     "version-talk.png",

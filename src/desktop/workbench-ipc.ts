@@ -1,3 +1,4 @@
+import { ReferenceController } from "./reference-controller.js";
 import { ClarificationService } from "../clarification/service.js";
 import { registerClarificationIpc } from "./clarification-ipc.js";
 import { validatePrototype } from "./prototype-validator.js";
@@ -58,6 +59,10 @@ export function registerWorkbenchIpc(
     models,
     validatePrototype,
     clarifications,
+  );
+  const referenceBrowser = new ReferenceController(sourceProject);
+  sourceProject.setReferencePreparation((id, pageId) =>
+    referenceBrowser.prepare(id, pageId),
   );
   const versionWorkflow = new VersionWorkflow(
     projects,
@@ -163,6 +168,20 @@ export function registerWorkbenchIpc(
       return true;
     },
   );
+  ipcMain.handle(
+    "source-project:open-reference",
+    (e, id: string, url: string) => {
+      trusted(e, id);
+      return referenceBrowser.open(id, url);
+    },
+  );
+  ipcMain.handle(
+    "source-project:capture-reference",
+    (e, id: string, pageId?: string, navigate?: boolean) => {
+      trusted(e, id);
+      return referenceBrowser.capture(id, pageId, navigate === true);
+    },
+  );
   ipcMain.handle("source-project:state", (e, id: string) => {
     trusted(e, id);
     return sourceProject.state(id);
@@ -197,10 +216,13 @@ export function registerWorkbenchIpc(
       return sourceProject.approveMemory(id, markdown);
     },
   );
-  ipcMain.handle("source-project:generate", (e, id: string, pageId: string) => {
-    trusted(e, id);
-    return sourceProject.generate(id, pageId);
-  });
+  ipcMain.handle(
+    "source-project:generate",
+    (e, id: string, pageId: string, redraw?: boolean) => {
+      trusted(e, id);
+      return sourceProject.generate(id, pageId, redraw);
+    },
+  );
   ipcMain.handle(
     "source-project:validate",
     (e, id: string, versionId: string) => {
@@ -790,6 +812,7 @@ export function registerWorkbenchIpc(
     generator.close();
     await sourceProject.close();
     preview.dispose();
+    referenceBrowser.close();
     dataFill.close();
   };
 }

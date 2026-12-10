@@ -1,4 +1,16 @@
 import {
+  independentInstructions,
+  independentResult,
+  renderIndependent,
+  sourcePresentation,
+  type IndependentDocument,
+} from "./independent.js";
+import {
+  saveVisualReference,
+  readVisualReference,
+} from "./visual-reference.js";
+import type { BrowserSample } from "../desktop/data-browser.js";
+import {
   normalizePatch,
   mergeScenarioRepairs,
   technicalPrompt,
@@ -29,7 +41,7 @@ import { readWorkflow, requirePhase } from "./workflow-state.js";
 import { describePage } from "./page-description.js";
 import { UnderstandingRepository } from "../discovery/repository.js";
 import { existsSync, readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { ProjectRepository } from "../projects/repository.js";
 import type { PrototypeRepository } from "../prototypes/repository.js";
 import type { ModelService } from "../agent/model-service.js";
@@ -59,6 +71,7 @@ interface State extends SourceProjectState {
   snapshot: SourceSnapshot | null;
 }
 export interface Revision {
+  independent?: IndependentDocument;
   snapshot: SourceSnapshot;
   pageId: string;
   mocks: SourceMocks;
@@ -72,6 +85,12 @@ export interface Revision {
   selfValidation?: PrototypeValidation;
 }
 export class SourceProjectService {
+  private referencePreparation?: (id: string, pageId: string) => Promise<void>;
+  setReferencePreparation(
+    prepare: (id: string, pageId: string) => Promise<void>,
+  ) {
+    this.referencePreparation = prepare;
+  }
   private running = new Map<string, AbortController>();
   private pending = new Set<Promise<State>>();
   constructor(
@@ -91,6 +110,7 @@ export class SourceProjectService {
         candidates: state.candidates,
         memory: state.memory,
         approvedMemoryHash: state.approvedMemoryHash,
+        references: state.references,
       }),
     );
   }
@@ -294,26 +314,54 @@ export class SourceProjectService {
   ) {
     const technicalOnly = phase !== "product";
     const operation = this.operation(state);
-    const related = state.snapshot?.pages.map((p) => ({
-      id: p.id,
-      title: p.title,
-      file: p.file,
-      route: p.route,
-      name: p.routeName,
-      module: p.moduleTitle,
-      role: p.role,
-      related: p.relatedPageIds,
-      unresolved: p.unresolvedRoutes,
-      candidate: state.candidates[p.id],
-      approved: this.versions
-        .list(id)
-        .find((v) => v.id === state.candidates[p.id])?.approved,
-    }));
+    const independentRequest = prompt.startsWith("PRODUCK_INDEPENDENT_");
+    const targetPage = state.snapshot?.pages.find(
+      (p) => p.id === state.task?.pageId,
+    );
+    const related = state.snapshot?.pages
+      .filter(
+        (p) =>
+          !independentRequest ||
+          !targetPage ||
+          p.moduleId === targetPage.moduleId ||
+          targetPage.relatedPageIds?.includes(p.id),
+      )
+      .map((p) => ({
+        id: p.id,
+        title: p.title,
+        file: p.file,
+        route: p.route,
+        name: p.routeName,
+        module: p.moduleTitle,
+        role: p.role,
+        related: p.relatedPageIds,
+        unresolved: p.unresolvedRoutes,
+        candidate: state.candidates[p.id],
+        approved: this.versions
+          .list(id)
+          .find((v) => v.id === state.candidates[p.id])?.approved,
+      }));
     const demos = Object.entries(state.candidates).flatMap(
       ([pageId, candidate]) => {
         try {
+          const target = state.snapshot?.pages.find(
+            (p) => p.id === state.task?.pageId,
+          );
+          if (
+            target &&
+            state.snapshot?.pages.find((p) => p.id === pageId)?.moduleId !==
+              target.moduleId
+          )
+            return [];
           const demo = this.revision(id, candidate).mocks.demo;
-          return demo ? [{ pageId, demo }] : [];
+          return demo
+            ? [
+                {
+                  pageId,
+                  demo: independentRequest ? { entities: demo.entities } : demo,
+                },
+              ]
+            : [];
         } catch {
           return [];
         }
@@ -321,7 +369,7 @@ export class SourceProjectService {
     );
     prompt +=
       "\n已有页面的共享实体定义（复用实体标识和种子）：" +
-      JSON.stringify(demos).slice(0, 14000);
+      JSON.stringify(demos).slice(0, independentRequest ? 6000 : 14000);
     if (technicalOnly)
       prompt +=
         "\n当前为技术执行阶段，需求已确认。禁止返回 clarification、暂停或请求接受部分验收；修复缺失交互并保持结果要求。";
@@ -335,6 +383,10 @@ export class SourceProjectService {
       JSON.stringify(related) +
       "\n" +
       prompt.slice(firstLine + 1);
+    if (independentRequest && prompt.length > 46000)
+      throw Error(
+        "当前页面的原型与测试超过单页上下文预算，未发送截断内容；请将复杂页面拆成独立场景后重试",
+      );
     if (this.clarifications && !technicalOnly) {
       state.task!.message = "正在确认需求与可实现范围";
       this.save(id, state);
@@ -369,10 +421,37 @@ export class SourceProjectService {
         this.save(id, state);
         const request = await this.models.request(
           id,
-          technicalOnly ? technicalPrompt(prompt) : prompt,
+          technicalOnly && !independentRequest
+            ? technicalPrompt(prompt)
+            : prompt,
           signal,
         );
-        request.maxTokens = 8192;
+        request.maxTokens = 12000;
+        const reference =
+          state.task?.pageId && state.references?.[state.task.pageId]
+            ? readVisualReference(
+                this.projects.context(id).workspace,
+                state.task.pageId,
+              )
+            : undefined;
+        if (
+          reference &&
+          this.models.capabilities?.(id)?.image === "supported"
+        ) {
+          state.task!.message = "正在结合浏览器截图、布局与源码规则绘制原型";
+          this.save(id, state);
+          request.images = [
+            { mediaType: "image/png", base64: reference.screenshot },
+          ];
+          request.prompt +=
+            "\n附图为当前页面实际视觉依据，请保持布局比例与样式，不把截图作为交互实现。";
+        } else if (reference) {
+          state.task!.message =
+            "正在依据浏览器布局与源码绘制（模型未确认图像能力，本轮未发送截图）";
+          this.save(id, state);
+          request.prompt +=
+            "\n当前模型未确认图像能力，本轮只有可见文字及布局样式依据，没有读取截图像素。";
+        }
         let text = "",
           last = 0;
         for await (const chunk of streamModel(request)) {
@@ -491,10 +570,10 @@ export class SourceProjectService {
               `资料 ${s.name}\n${readFileSync(projectPath(workspace, s.relativePath), "utf8").slice(0, 1800)}`,
           )
           .join("\n");
-        const paths = snapshot.files
-          .filter((f) => /router|api\/|stores\//.test(f.path))
-          .map((f) => f.path);
-        const overview = this.context(id, snapshot, paths, {}, 22000);
+        const overview = snapshot.pages
+          .slice(0, 12)
+          .map((p) => this.independentContext(id, state, p.id).slice(0, 1800))
+          .join("\n");
         state.memory = await this.ask(
           id,
           state,
@@ -562,7 +641,276 @@ export class SourceProjectService {
     createOfflineApi(v.responses, v.demo);
     return v;
   }
-  generate(id: string, pageId: string) {
+  attachReference(
+    id: string,
+    visual: { sample: BrowserSample; layout: string; screenshot: string },
+    pageId?: string,
+  ) {
+    requirePhase(this.projects.context(id).workspace, ["understand"]);
+    if (this.running.has(id)) throw Error("请等待当前任务结束");
+    const state = this.state(id);
+    if (!state.snapshot)
+      state.snapshot = {
+        id: randomUUID(),
+        name: "浏览器参考项目",
+        createdAt: new Date().toISOString(),
+        root: "浏览器参考",
+        files: [],
+        pages: [],
+        styles: [],
+        warnings: [],
+        gates: [],
+        relationshipVersion,
+      };
+    let page = state.snapshot.pages.find((p) => p.id === pageId);
+    if (pageId && !page) throw Error("请选择当前版本页面");
+    if (!page) {
+      const url = new URL(visual.sample.url),
+        route = url.hash.startsWith("#/")
+          ? url.hash.slice(1)
+          : url.pathname + url.search;
+      if (state.snapshot.pages.some((p) => p.route === route))
+        throw Error("此地址已在页面清单，请选择该页面后更新参考");
+      const key = digest(route).slice(0, 16);
+      page = {
+        id: key,
+        title: visual.sample.title || route,
+        file: `browser/${key}.html`,
+        route,
+        moduleId: key,
+        moduleTitle: visual.sample.title || "浏览器页面",
+        role: "其他",
+        description: "基于浏览器可见页面绘制，请核对布局与主要操作。",
+      };
+      state.snapshot.pages.push(page);
+      state.approvedMemoryHash = undefined;
+    }
+    const ref = saveVisualReference(
+      this.projects.context(id).workspace,
+      page.id,
+      visual.sample,
+      visual.layout,
+      visual.screenshot,
+    );
+    state.references = {
+      ...state.references,
+      [page.id]: { url: ref.url, title: ref.title, capturedAt: ref.capturedAt },
+    };
+    this.save(id, state);
+    return state;
+  }
+  private independentContext(id: string, state: State, pageId: string) {
+    const snapshot = state.snapshot!,
+      page = snapshot.pages.find((p) => p.id === pageId)!;
+    const ref = state.references?.[pageId]
+      ? readVisualReference(this.projects.context(id).workspace, pageId)
+      : undefined;
+    const paths = [
+      page.file,
+      ...(snapshot.layout ? [snapshot.layout] : []),
+      ...snapshot.styles.slice(0, 2),
+    ];
+    let source = "";
+    for (const file of paths) {
+      if (!snapshot.files.some((f) => f.path === file)) continue;
+      const raw = readFileSync(
+        projectPath(
+          snapshotDirectory(this.projects.context(id).workspace, snapshot),
+          file,
+        ),
+        "utf8",
+      );
+      source += `\n参考文件 ${file}\n${file.endsWith(".css") ? raw.slice(0, 4000) : sourcePresentation(raw)}`;
+    }
+    return `当前页：${JSON.stringify(page)}\n已审核产品理解：${state.memory.slice(0, 3500)}\n视觉依据：${ref ? JSON.stringify({ url: ref.url, capturedAt: ref.capturedAt, text: ref.text.slice(0, 5000), layout: ref.layout.slice(0, 7000) }) : "没有浏览器视觉依据，仅依据源码展示结构；不得声称已看过线上页面。"}\n源码参考（仅辅助理解，不运行）：${source.slice(0, 14000)}`;
+  }
+  async generate(id: string, pageId: string, redraw = false) {
+    requirePhase(this.projects.context(id).workspace, ["understand"]);
+    if (this.running.has(id)) throw new Error("当前已有任务在运行");
+    await this.referencePreparation?.(id, pageId);
+    return this.run(
+      id,
+      {
+        state: "running",
+        action: "generate",
+        pageId,
+        message: "正在根据页面依据绘制独立原型",
+        characters: 0,
+        startedAt: new Date().toISOString(),
+      },
+      async (state, signal) => {
+        const snapshot = state.snapshot!,
+          page = snapshot.pages.find((p) => p.id === pageId);
+        if (!page) throw Error("页面不属于当前版本");
+        if (
+          !state.approvedMemoryHash ||
+          state.approvedMemoryHash !== digest(state.memory)
+        )
+          throw Error("请先审核产品理解");
+        const next = snapshot.pages.find((p) => !state.candidates[p.id]);
+        if (!state.candidates[pageId] && next && next.id !== pageId)
+          throw Error(
+            `请先制作 ${next.moduleTitle} · ${next.title}，按模块顺序推进`,
+          );
+        for (const [other, vid] of Object.entries(state.candidates))
+          if (
+            other !== pageId &&
+            snapshot.pages.find((p) => p.id === other)?.moduleId !==
+              page.moduleId &&
+            !this.versions.list(id).find((v) => v.id === vid)?.approved
+          )
+            throw Error("请先通过上一模块的页面");
+        const baselineId = state.candidates[pageId];
+        // Repeated generation always produces a separate candidate; approved history stays intact.
+        const text = await this.ask(
+          id,
+          state,
+          `PRODUCK_INDEPENDENT_PAGE\n${independentInstructions}\n${scenarioInstructions}\n${this.independentContext(id, state, pageId)}`,
+          signal,
+        );
+        const result = independentResult(this.json(text));
+        result.independent.evidenceAt = state.references?.[pageId]?.capturedAt;
+        const revision: Revision = {
+          snapshot,
+          pageId,
+          ...result,
+          overrides: {},
+          files: [
+            page.file,
+            ...(snapshot.layout ? [snapshot.layout] : []),
+            ...snapshot.styles,
+          ],
+          elements: {},
+        };
+        const checked = await this.checkedIndependent(
+          id,
+          state,
+          revision,
+          signal,
+        );
+        this.create(
+          id,
+          state,
+          checked.revision,
+          checked.html,
+          baselineId,
+          baselineId
+            ? "按独立原型方式重绘，原版本保留"
+            : "依据页面参考绘制独立原型",
+        );
+        this.requirePassed(checked.revision);
+      },
+    );
+  }
+  private async checkedIndependent(
+    id: string,
+    state: State,
+    input: Revision,
+    signal: AbortSignal,
+    maxRepairs = 2,
+  ) {
+    let revision = { ...input },
+      html = "";
+    const history: { attempt: number; errors: string[] }[] = [];
+    for (let attempt = 0; attempt <= maxRepairs; attempt++) {
+      signal.throwIfAborted();
+      state.task!.message = attempt
+        ? `独立原型修复后自检 ${attempt}/${maxRepairs}`
+        : "正在自检独立原型的展示、校验和操作结果";
+      this.save(id, state);
+      const page = revision.snapshot.pages.find(
+        (p) => p.id === revision.pageId,
+      )!;
+      const output = renderIndependent(
+        revision.independent!,
+        revision.mocks,
+        page.route,
+        page.role,
+      );
+      html = output.html;
+      revision.elements = output.elements;
+      if (!this.validator) return { revision, html };
+      let report: PrototypeValidation;
+      try {
+        const peers = revision.snapshot.pages.filter(
+          (p) =>
+            p.id !== page.id &&
+            p.moduleId === page.moduleId &&
+            state.candidates[p.id],
+        );
+        const testHtml = peers.length
+          ? exportVersionHtml(
+              "模块交互自检",
+              [
+                { id: page.id, title: page.title, route: page.route, html },
+                ...(await Promise.all(
+                  peers.map(async (p) => ({
+                    id: p.id,
+                    title: p.title,
+                    route: p.route,
+                    html: await this.previewHtml(id, state.candidates[p.id]),
+                  })),
+                )),
+              ],
+              [],
+            )
+          : html;
+        report = await this.validator(testHtml, signal, revision.scenarios);
+      } catch (error) {
+        signal.throwIfAborted();
+        report = {
+          status: "failed",
+          runtimeVersion: sourceRuntimeVersion,
+          checkedAt: new Date().toISOString(),
+          steps: [],
+          errors: [error instanceof Error ? error.message : String(error)],
+          repairs: attempt,
+          coverage: "页面组合或验证未完成，不能作为已通过交付",
+        };
+      }
+      report.repairs = attempt;
+      report.history = history;
+      revision.selfValidation = report;
+      if (report.status === "passed") return { revision, html };
+      history.push({ attempt, errors: [...report.errors] });
+      if (attempt === maxRepairs) break;
+      try {
+        const text = await this.ask(
+          id,
+          state,
+          `PRODUCK_INDEPENDENT_REPAIR\n${independentInstructions}\n修复当前独立原型，不读取或修补原工程，不处理真实接口和鉴权。保持视觉和业务要求，只修复失败结果。已有同名测试只允许纠正元素定位，不允许删除动作或降低预期。\n${scenarioInstructions}\n失败：${JSON.stringify(report.errors.map((e) => e.slice(0, 1400)))}\n既有测试：${JSON.stringify(revision.scenarios)}\n当前实体：${JSON.stringify(revision.mocks.demo?.entities)}\n完整独立页面：${revision.independent!.html}`,
+          signal,
+          "repair",
+        );
+        const repaired = independentResult(this.json(text), revision, true);
+        renderIndependent(
+          repaired.independent,
+          repaired.mocks,
+          page.route,
+          page.role,
+        );
+        revision = { ...revision, ...repaired };
+      } catch (error) {
+        signal.throwIfAborted();
+        const message =
+          "独立原型修复未应用：" +
+          (error instanceof Error ? error.message : String(error));
+        history.at(-1)!.errors.push(message);
+        report.errors.push(message);
+      }
+    }
+    if (revision.selfValidation?.status === "failed")
+      revision.selfValidation.errors = [
+        ...new Set([
+          ...revision.selfValidation.errors,
+          ...history.flatMap((h) =>
+            h.errors.filter((e) => e.startsWith("独立原型修复未应用")),
+          ),
+        ]),
+      ];
+    return { revision, html };
+  }
+  private generateLegacy(id: string, pageId: string) {
     requirePhase(this.projects.context(id).workspace, ["understand"]);
     return this.run(
       id,
@@ -797,6 +1145,8 @@ export class SourceProjectService {
     signal: AbortSignal,
     maxRepairs = 2,
   ) {
+    if (input.independent)
+      return this.checkedIndependent(id, state, input, signal, maxRepairs);
     let revision = { ...input };
     let planError = "";
     const preparationFailures: string[] = [];
@@ -1078,6 +1428,7 @@ export class SourceProjectService {
       batch,
       state: previewState,
       sourceProject: {
+        mode: revision.independent ? "independent" : "compiled",
         snapshotId: revision.snapshot.id,
         pageId: page.id,
         file: page.file,
@@ -1128,13 +1479,20 @@ export class SourceProjectService {
       revision.snapshot,
     );
     const page = revision.snapshot.pages.find((p) => p.id === revision.pageId)!;
-    const output = await compilePage(
-      root,
-      revision.snapshot,
-      page,
-      revision.mocks,
-      revision.overrides,
-    );
+    const output = revision.independent
+      ? renderIndependent(
+          revision.independent,
+          revision.mocks,
+          page.route,
+          page.role,
+        )
+      : await compilePage(
+          root,
+          revision.snapshot,
+          page,
+          revision.mocks,
+          revision.overrides,
+        );
     const selfValidation = this.validator
       ? await this.validator(
           output.html,
@@ -1210,6 +1568,13 @@ export class SourceProjectService {
           ],
         }
       : { ...revision.mocks, demo };
+    if (revision.independent)
+      return renderIndependent(
+        revision.independent,
+        mocks,
+        page.route,
+        page.role,
+      ).html;
     return (
       await compilePage(
         root,
@@ -1266,6 +1631,40 @@ export class SourceProjectService {
                 ?.contentHash)
         )
           throw new Error("元素批次与原型版本不匹配");
+        if (revision.independent) {
+          state.task!.pageId = revision.pageId;
+          for (const item of batch?.items ?? [])
+            if (!revision.elements[item.elementId])
+              throw Error("选中元素已失效，请重新选择");
+          const text = await this.ask(
+            id,
+            state,
+            `PRODUCK_INDEPENDENT_EDIT\n${independentInstructions}\n${scenarioInstructions}\n修改要求：${prompt}\n元素与要求绑定：${JSON.stringify(batch?.items ?? [])}\n已有测试（保留未受需求影响的部分）：${JSON.stringify(revision.scenarios)}\n当前实体：${JSON.stringify(revision.mocks.demo?.entities)}\n当前完整独立原型：${revision.independent.html}`,
+            signal,
+          );
+          const next = {
+            ...revision,
+            ...independentResult(this.json(text), revision),
+          };
+          const checked = await this.checkedIndependent(
+            id,
+            state,
+            next,
+            signal,
+          );
+          created = this.create(
+            id,
+            state,
+            checked.revision,
+            checked.html,
+            baselineId,
+            prompt,
+            batch,
+            previewState,
+          );
+          this.requirePassed(checked.revision);
+          return;
+        }
         for (const item of batch?.items ?? [])
           if (!revision.elements[item.elementId.replace(/--\d+$/, "")])
             throw new Error("无法将选中元素定位到源码，请重新选择");

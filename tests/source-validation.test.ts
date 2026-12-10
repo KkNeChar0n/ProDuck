@@ -67,6 +67,9 @@ function fixture() {
           ],
     });
   };
+  // Exercise compatibility repairs for previously compiled source prototypes.
+  // New independent generation has its own contract and integration suite.
+  source.generate = (source as any).generateLegacy.bind(source);
   source.import(id, input);
   source.approveMemory(id, "已审核");
   return {

@@ -27,6 +27,10 @@ export interface SourceProjectState {
     warnings: string[];
     files: { path: string; hash: string; bytes: number }[];
   } | null;
+  references?: Record<
+    string,
+    { url: string; title: string; capturedAt: string }
+  >;
   legacyMemory?: string;
   memory: string;
   approvedMemoryHash?: string;
@@ -48,11 +52,21 @@ export interface SourceProjectState {
 }
 export interface SourceProjectBridge {
   state(id: string): Promise<SourceProjectState>;
+  openReference(id: string, url: string): Promise<void>;
+  captureReference(
+    id: string,
+    pageId?: string,
+    navigate?: boolean,
+  ): Promise<SourceProjectState>;
   deletePage(id: string, pageId: string): Promise<boolean>;
   import(id: string, path?: string): Promise<SourceProjectState | null>;
   understand(id: string): Promise<SourceProjectState>;
   approveMemory(id: string, markdown: string): Promise<SourceProjectState>;
-  generate(id: string, pageId: string): Promise<SourceProjectState>;
+  generate(
+    id: string,
+    pageId: string,
+    redraw?: boolean,
+  ): Promise<SourceProjectState>;
   validate(id: string, versionId: string): Promise<SourceProjectState>;
   cancel(id: string): Promise<void>;
   retry(id: string): Promise<SourceProjectState>;

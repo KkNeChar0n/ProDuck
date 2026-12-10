@@ -134,7 +134,11 @@ export class VersionWorkflow {
   }
   private codeHash(id: string, versionId: string) {
     const r = this.source.revision(id, versionId);
-    return hash({ files: r.snapshot.files, overrides: r.overrides });
+    return hash({
+      files: r.snapshot.files,
+      overrides: r.overrides,
+      ...(r.independent ? { independent: r.independent } : {}),
+    });
   }
   async freeze(id: string) {
     return this.locked(id, async () => {
@@ -305,6 +309,26 @@ export class VersionWorkflow {
     if (!beforeId || !afterId) throw new Error("该页面没有可比较的基线");
     const before = this.source.revision(id, beforeId),
       after = this.source.revision(id, afterId);
+    if (before.independent || after.independent)
+      return {
+        beforeId,
+        afterId,
+        request: this.versions.details(id, afterId)?.request ?? "",
+        files:
+          before.independent?.html === after.independent?.html
+            ? []
+            : [
+                {
+                  path: "prototype.html",
+                  before: (
+                    before.independent?.html ?? this.versions.read(id, beforeId)
+                  ).slice(0, 16000),
+                  after: (
+                    after.independent?.html ?? this.versions.read(id, afterId)
+                  ).slice(0, 16000),
+                },
+              ],
+      };
     const paths = [
       ...new Set([
         ...Object.keys(before.overrides),

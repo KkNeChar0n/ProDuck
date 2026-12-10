@@ -74,6 +74,15 @@ contextBridge.exposeInMainWorld(
       export: (id: string) => ipcRenderer.invoke("version-workflow:export", id),
     },
     sourceProject: {
+      openReference: (id: string, url: string) =>
+        ipcRenderer.invoke("source-project:open-reference", id, url),
+      captureReference: (id: string, pageId?: string, navigate?: boolean) =>
+        ipcRenderer.invoke(
+          "source-project:capture-reference",
+          id,
+          pageId,
+          navigate,
+        ),
       deletePage: (id: string, pageId: string) =>
         ipcRenderer.invoke("source-project:delete-page", id, pageId),
       validate: (id: string, versionId: string) =>
@@ -85,8 +94,8 @@ contextBridge.exposeInMainWorld(
         ipcRenderer.invoke("source-project:understand", id),
       approveMemory: (id: string, markdown: string) =>
         ipcRenderer.invoke("source-project:approve-memory", id, markdown),
-      generate: (id: string, pageId: string) =>
-        ipcRenderer.invoke("source-project:generate", id, pageId),
+      generate: (id: string, pageId: string, redraw?: boolean) =>
+        ipcRenderer.invoke("source-project:generate", id, pageId, redraw),
       cancel: (id: string) => ipcRenderer.invoke("source-project:cancel", id),
       retry: (id: string) => ipcRenderer.invoke("source-project:retry", id),
     },

@@ -308,6 +308,13 @@ async function wait(check, label = "condition") {
   });
   registerProjectIpc(projects, () => window);
   const stopModels = registerModelIpc(models, () => window, projects);
+  // This suite retains the historical compiled-prototype workflow fixtures.
+  // independent-prototype-smoke exercises the production default separately.
+  const { SourceProjectService: LegacyFixtureService } = await import(
+    pathToFileURL(join(applicationRoot, "dist/source-project/service.js")).href
+  );
+  LegacyFixtureService.prototype.generate =
+    LegacyFixtureService.prototype.generateLegacy;
   const stop = registerWorkbenchIpc(db, projects, models, () => window);
   require("electron").ipcMain.handle("app:info", () => ({
     name: "Produck",
@@ -503,7 +510,7 @@ async function wait(check, label = "condition") {
   const beforeRemake = version,
     beforeRemakeRequests = requestCount;
   await wc.executeJavaScript(
-    "Array.from(document.querySelectorAll('.source-page button')).find(b=>b.textContent.trim()==='重新编译').click()",
+    "Array.from(document.querySelectorAll('.source-page button')).find(b=>b.textContent.trim()==='按新方式重绘').click()",
   );
   await wait(async () => {
     const state = await invoke("sourceProject.state", id);

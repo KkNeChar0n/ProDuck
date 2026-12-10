@@ -1,3 +1,4 @@
+import { ReferencePanel } from "./ReferencePanel";
 import { reviewSections } from "../../contracts/page-groups";
 import { DataFillPanel } from "./DataFillPanel";
 import { IterationDelivery } from "./IterationDelivery";
@@ -478,8 +479,14 @@ export function Workbench({
         <>
           <h3>理解产品</h3>
           <p className="muted">
-            从源码梳理模块职能，结合交接资料生成理解。审核后保存为版本记忆。
+            结合源码、浏览器视觉参考和交接资料理解产品。源码只作依据，不运行原工程。审核后逐页绘制独立原型。
           </p>
+          <ReferencePanel
+            projectId={projectId}
+            state={state}
+            onChange={refresh}
+            disabled={busy || running}
+          />
           {references.length > 0 && (
             <div className="source-import-mode">
               <label>
@@ -609,7 +616,7 @@ export function Workbench({
                   })
                 }
               >
-                {memory ? "重新理解源码" : "开始理解"}
+                {memory ? "重新理解产品" : "开始理解"}
               </button>
               {memory && (
                 <>
@@ -639,7 +646,7 @@ export function Workbench({
             </>
           ) : (
             <p className="muted">
-              填写目录或选择文件夹后开始理解。交接资料可随后补充。
+              导入源码，或在上方读取浏览器页面后开始理解。两种依据可结合使用。
             </p>
           )}
         </>
@@ -647,10 +654,19 @@ export function Workbench({
       {["draw", "iterate"].includes(step) && (
         <>
           <h3>{step === "iterate" ? "正式迭代 · 原型修改" : "逐页制作"}</h3>
+          {step === "draw" && (
+            <ReferencePanel
+              projectId={projectId}
+              state={state}
+              currentPageId={currentPage?.id}
+              onChange={refresh}
+              disabled={busy || running}
+            />
+          )}
           <p className="muted">
             {step === "iterate"
               ? "选择页面提出本次设计要求，审核改动后统一导出版本。"
-              : "复用原组件、样式与素材。体验并通过当前页后，再制作下一页。"}
+              : "依据页面参考绘制独立原型，内置演示数据。按模块逐页制作并验收。"}
           </p>
           {!state?.approvedMemoryHash && (
             <button onClick={() => setStep("understand")}>
@@ -659,6 +675,11 @@ export function Workbench({
           )}
           {selected && details?.sourceProject && (
             <section className="prototype-self-check" aria-label="原型自检">
+              {details.sourceProject.mode !== "independent" && (
+                <p className="muted">
+                  这是旧方式生成的页面。可在下方选择「按新方式重绘」，生成独立原型并保留原版本。
+                </p>
+              )}
               <strong>
                 {runtimeIssue
                   ? "运行出现新异常，请重新自检修复"
@@ -844,12 +865,13 @@ export function Workbench({
                                     await desktop().sourceProject.generate(
                                       projectId,
                                       p.id,
+                                      !!version,
                                     );
                                     await refresh();
                                   })
                                 }
                               >
-                                {version ? "重新编译" : "制作"}
+                                {version ? "按新方式重绘" : "制作独立原型"}
                               </button>
                             )}
                             {workflow.phase === "understand" && (

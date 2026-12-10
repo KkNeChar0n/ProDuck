@@ -111,7 +111,12 @@ export interface PrototypeDetails {
     pageIds: string[];
     context: string;
   };
-  sourceProject?: { snapshotId: string; pageId: string; file: string };
+  sourceProject?: {
+    snapshotId: string;
+    pageId: string;
+    file: string;
+    mode?: "independent" | "compiled";
+  };
   page?: {
     taskId: string;
     title: string;

@@ -26,6 +26,7 @@ export function sourcePrototypeContext(
     (p: { id: string }) => p.id === revision.pageId,
   );
   const source =
+    revision.independent?.html ??
     revision.overrides[page.file] ??
     readFileSync(
       projectPath(
