@@ -1,3 +1,4 @@
+import { ImplementationQuestionError } from "../clarification/policy.js";
 import { ReferenceQuestion } from "./reference-agent.js";
 import {
   independentInstructions,
@@ -517,15 +518,21 @@ export class SourceProjectService {
         const message = error instanceof Error ? error.message : String(error);
         if (
           attempt >= 3 ||
-          !/技术阶段不能|503|502|504|429|网络|连接中断|fetch failed|socket|ECONN|暂时不可用/i.test(
-            message,
-          )
+          (!(error instanceof ImplementationQuestionError) &&
+            !/技术阶段不能|503|502|504|429|网络|连接中断|fetch failed|socket|ECONN|暂时不可用/i.test(
+              message,
+            ))
         )
           throw error;
-        state.task!.message = message.includes("技术阶段不能")
-          ? `模型返回了不适用的追问，正在继续技术修复 ${attempt + 1}/3`
-          : `模型暂时不可用，自动重试 ${attempt + 1}/3：${message}`;
-        if (message.includes("技术阶段不能"))
+        state.task!.message =
+          message.includes("技术阶段不能") ||
+          error instanceof ImplementationQuestionError
+            ? `模型返回了不适用的追问，正在继续技术修复 ${attempt + 1}/3`
+            : `模型暂时不可用，自动重试 ${attempt + 1}/3：${message}`;
+        if (
+          message.includes("技术阶段不能") ||
+          error instanceof ImplementationQuestionError
+        )
           prompt +=
             "\n上一轮返回了不适用的需求追问。请执行已明确的技术任务，返回所需代码、数据或测试步骤，不能请求缩小验收。";
         this.save(id, state);

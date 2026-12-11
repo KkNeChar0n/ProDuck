@@ -616,6 +616,9 @@ async function wait(check, label = "condition") {
       ),
     "mock list",
   );
+  require("electron").ipcMain.removeHandler("preview:data");
+  assert.equal(await invoke("workbench.runtimeIssue", id, version), null);
+  // The following remake and save exercise a recreated guest with no global data handler.
   const beforeRemake = version,
     beforeRemakeRequests = requestCount;
   await wc.executeJavaScript(
@@ -671,7 +674,7 @@ async function wait(check, label = "condition") {
       preview().executeJavaScript(
         "document.body.innerText.includes('本地新增客户')",
       ),
-    "mock save",
+    "mock save through guest-scoped IPC after preview recreation",
   );
   assert(
     await preview().executeJavaScript(

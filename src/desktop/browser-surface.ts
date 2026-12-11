@@ -35,28 +35,29 @@ export class PrototypeSurface {
   constructor(private getWindow: () => BrowserWindow | null) {
     ipcMain.on("preview:canvas-gesture", this.gesture);
     ipcMain.on("preview:route", this.route);
-    ipcMain.handle("preview:data", (event, input) => {
-      if (
-        event.sender !== this.view?.webContents ||
-        event.senderFrame !== this.view.webContents.mainFrame ||
-        !input ||
-        typeof input.url !== "string" ||
-        input.url.length > 4000 ||
-        typeof input.method !== "string"
-      )
-        throw new Error("无效原型数据请求");
-      try {
-        if (!this.demoRequest) throw new Error("本地数据尚未初始化");
-        return {
-          value: this.demoRequest(input.url, input.method, input.body).data,
-        };
-      } catch (error) {
-        return {
-          error: error instanceof Error ? error.message : String(error),
-        };
-      }
-    });
   }
+  private data = (event: Electron.IpcMainInvokeEvent, input: any) => {
+    if (
+      event.sender !== this.view?.webContents ||
+      event.senderFrame !== this.view.webContents.mainFrame ||
+      !input ||
+      typeof input.url !== "string" ||
+      input.url.length > 4000 ||
+      typeof input.method !== "string"
+    )
+      throw new Error("无效原型数据请求");
+    try {
+      if (!this.demoRequest) throw new Error("本地数据尚未初始化");
+      return {
+        value: this.demoRequest(input.url, input.method, input.body).data,
+      };
+    } catch (error) {
+      return {
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  };
+
   private route = (event: IpcMainEvent, route: unknown) => {
     if (
       event.sender !== this.view?.webContents ||
@@ -114,7 +115,6 @@ export class PrototypeSurface {
     this.detachGuard?.();
     ipcMain.removeListener("preview:canvas-gesture", this.gesture);
     ipcMain.removeListener("preview:route", this.route);
-    ipcMain.removeHandler("preview:data");
   }
 
   async load(
@@ -191,6 +191,9 @@ export class PrototypeSurface {
           return;
         }
         this.view = { webContents: guest };
+        // Register before loading the document, on the exact guest that sends requests.
+        // Closing/recreating another surface cannot remove this guest's data channel.
+        guest.ipc.handle("preview:data", this.data);
         guest.setBackgroundThrottling(false);
         guest.setWindowOpenHandler(() => ({ action: "deny" }));
         guest.on("will-navigate", (e) => e.preventDefault());

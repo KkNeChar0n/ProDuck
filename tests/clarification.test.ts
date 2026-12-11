@@ -194,3 +194,179 @@ test("execution failure updates the record without inventing a requirement quest
   assert.equal(r.status, "failed");
   assert.equal(r.question, undefined);
 });
+
+test("implementation questions are corrected before asking the PM", async () => {
+  const f = fixture([
+    {
+      status: "needs_input",
+      question:
+        "能否补充 src/views/OrgLibrary.vue 中 rows、total 和 refresh 的实现片段？",
+      options: ["提供源码", "提供数据契约"],
+    },
+    {
+      status: "needs_input",
+      question: "请提供原状态列的实际列键或 #cell 渲染片段",
+      options: ["列键", "渲染片段"],
+    },
+    {
+      ...ready,
+      understanding: "校验后新增前端记录，关闭弹窗并在列表显示，编辑回显一致",
+    },
+  ]);
+  const result = await f.service.ensure(
+    f.p.id,
+    op,
+    "现在实现前端新增",
+    new AbortController().signal,
+  );
+  assert.match(result, /新增前端记录/);
+  assert.equal(f.service.list(f.p.id)[0].status, "ready");
+  assert.equal(f.service.list(f.p.id)[0].question, undefined);
+});
+test("repeated technical questions fail without creating a user question", async () => {
+  const bad = {
+    status: "needs_input",
+    question: "能否补充 OrgLibrary.vue 的源码？",
+    options: ["提供源码"],
+  };
+  const f = fixture([bad, bad, bad]);
+  await assert.rejects(
+    f.service.ensure(f.p.id, op, "新增前端数据", new AbortController().signal),
+    /不需要提供接口或代码/,
+  );
+  assert.equal(f.service.list(f.p.id)[0].status, "failed");
+  assert.equal(f.service.list(f.p.id)[0].question, undefined);
+});
+test("preflight cannot defer an explicitly requested local interaction", async () => {
+  const f = fixture([
+    {
+      ...ready,
+      understanding: "本轮仅记录付款规则，待能查看完整项目后再实现联动",
+    },
+    {
+      ...ready,
+      understanding: "点击模拟支付，关闭弹窗并将状态列改为已支付，隐藏去支付",
+    },
+  ]);
+  const operation = {
+    kind: "source" as const,
+    action: "edit" as const,
+    snapshotId: "s",
+    fingerprint: "f",
+    pageId: "p",
+  };
+  const result = await f.service.ensure(
+    f.p.id,
+    operation,
+    "现在实现本地模拟支付",
+    new AbortController().signal,
+  );
+  assert.match(result, /状态列改为已支付/);
+  assert.equal(f.service.list(f.p.id)[0].question, undefined);
+});
+
+test("self-test does not ask to downgrade to form preview", async () => {
+  const f = fixture([
+    {
+      status: "needs_input",
+      question:
+        "组织资料库本次自检是只覆盖当前可操作的页面和表单预览，还是保留完整离线业务流程作为验收范围？",
+      options: ["只覆盖预览", "完整流程"],
+    },
+    { ...ready, understanding: "验证新增后列表出现记录和编辑回显" },
+  ]);
+  const operation = {
+    kind: "source" as const,
+    action: "validate" as const,
+    snapshotId: "s",
+    fingerprint: "f",
+    pageId: "p",
+  };
+  const result = await f.service.ensure(
+    f.p.id,
+    operation,
+    "验证完整前端交互",
+    new AbortController().signal,
+  );
+  assert.match(result, /编辑回显/);
+  assert.equal(f.service.list(f.p.id)[0].question, undefined);
+});
+
+test("a corrected generation reply does not leave a false failed question", async () => {
+  const f = fixture([ready]);
+  await f.service.ensure(
+    f.p.id,
+    op,
+    "实现本地新增",
+    new AbortController().signal,
+  );
+  assert.throws(
+    () =>
+      f.service.inspect(
+        f.p.id,
+        op,
+        JSON.stringify({
+          clarification: { question: "请提供 refresh 实现片段" },
+        }),
+      ),
+    /不需要提供接口或代码/,
+  );
+  assert.equal(f.service.list(f.p.id)[0].status, "ready");
+  f.service.finish(f.p.id, op);
+  assert.equal(f.service.list(f.p.id)[0].status, "complete");
+});
+
+test("technical field questions without a request verb are corrected", async () => {
+  const f = fixture([
+    {
+      status: "needs_input",
+      question:
+        "订单列表里的已支付对应哪个字段和值，现有的 canPay 如何判断已支付订单不再显示去支付？",
+      options: ["补充字段和值"],
+    },
+    { ...ready, understanding: "模拟支付后状态列显示已支付，隐藏去支付" },
+  ]);
+  const result = await f.service.ensure(
+    f.p.id,
+    op,
+    "模拟支付只更新状态",
+    new AbortController().signal,
+  );
+  assert.match(result, /状态列显示已支付/);
+  assert.equal(f.service.list(f.p.id)[0].question, undefined);
+});
+
+test("browser-reference choices do not become a request to supply source", () => {
+  const f = fixture([]);
+  assert.throws(
+    () =>
+      f.service.pause(f.p.id, op, {
+        question: "还没有确认目标页面，你希望怎么继续？",
+        reason: "需要确认页面对应关系",
+        options: ["补充页面入口", "本页仅按源码绘制"],
+      }),
+    NeedsInputError,
+  );
+  assert.equal(f.service.list(f.p.id)[0].status, "pending");
+});
+
+test("missing business rules in source remain a legitimate product question", async () => {
+  const f = fixture([
+    {
+      status: "needs_input",
+      question: "组织名称是否必填？",
+      reason: "源码中没有说明是否必填，需要确认",
+      options: ["必填", "选填"],
+    },
+  ]);
+  await assert.rejects(
+    f.service.ensure(
+      f.p.id,
+      op,
+      "组织资料表单规则",
+      new AbortController().signal,
+    ),
+    NeedsInputError,
+  );
+  assert.equal(f.service.list(f.p.id)[0].status, "pending");
+});
