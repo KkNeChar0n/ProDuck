@@ -1,3 +1,5 @@
+import { ClarificationService } from "../src/clarification/service.js";
+import { ReferenceQuestion } from "../src/source-project/reference-agent.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
@@ -59,7 +61,7 @@ test("reference route matching handles exact, query, hash, dynamic and ambiguous
     /多个页面/,
   );
 });
-test("reading without a selected page binds an imported route and keeps approvals and page count", () => {
+test("reading without a selected page binds an imported route and keeps approvals and page count", async () => {
   const root = mkdtempSync(join(tmpdir(), "produck-reference-binding-")),
     input = join(root, "input");
   mkdirSync(join(input, "src/views"), { recursive: true });
@@ -115,6 +117,54 @@ test("reading without a selected page binds an imported route and keeps approval
     );
     assert.equal(manual.lastReferencePageId, added.lastReferencePageId);
     assert.equal(manual.snapshot!.pages.length, 2);
+    source.configureReference(id, {
+      url: "https://example.test",
+      authorized: true,
+    });
+    const reimported = source.import(id, input);
+    assert.equal(reimported.browserReference?.authorized, true);
+    source.approveMemory(id, "已审核理解");
+    source.setReferencePreparation(async (_id, _pageId, options) => {
+      assert.equal(source.state(id).task?.state, "running");
+      options.progress("正在自动打开目标页面");
+      assert.match(source.state(id).task!.message, /自动打开/);
+      assert.throws(
+        () =>
+          source.configureReference(id, {
+            url: "https://other.test",
+            authorized: false,
+          }),
+        /停止/,
+      );
+      source.cancel(id);
+      options.signal.throwIfAborted();
+    });
+    const stopped = await source.generate(id, reimported.snapshot!.pages[0].id);
+    assert.equal(stopped.task?.state, "cancelled");
+    assert.deepEqual(stopped.candidates, {});
+    const clarifications = new ClarificationService(projects, {} as any);
+    const questioning = new SourceProjectService(
+      projects,
+      new PrototypeRepository(db, projects),
+      {} as any,
+      undefined,
+      clarifications,
+    );
+    questioning.setReferencePreparation(async () => {
+      throw new ReferenceQuestion({
+        question: "新增入口在列表还是独立菜单？",
+        reason: "无法确定目标页面",
+        options: ["列表中的新增按钮", "独立菜单", "本页仅按源码绘制"],
+      });
+    });
+    const paused = await questioning.generate(
+      id,
+      reimported.snapshot!.pages[0].id,
+    );
+    assert.equal(paused.task?.state, "waiting-input");
+    assert.deepEqual(paused.candidates, {});
+    assert.equal(clarifications.list(id)[0].status, "pending");
+    assert.match(clarifications.list(id)[0].question!.question, /新增入口/);
   } finally {
     db.close();
     rmSync(root, { recursive: true, force: true });

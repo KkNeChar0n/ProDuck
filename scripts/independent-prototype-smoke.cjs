@@ -70,12 +70,9 @@ app.on("window-all-closed", () => {});
       url: "http://127.0.0.1:" + server.address().port,
       ready: true,
     });
-    await controller.prepare("fixture", "next");
-    await controller.prepare("fixture", "next");
+    await controller.capture("fixture", "next", true);
     assert.equal(captured, 1);
-    console.log(
-      "PASS confirmed login automatically reads next page and preserves bound references",
-    );
+    console.log("PASS manual selected-page reference capture");
   } finally {
     await browser.disconnect();
     browser.close();

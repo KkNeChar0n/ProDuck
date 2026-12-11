@@ -27,6 +27,7 @@ export interface SourceProjectState {
     warnings: string[];
     files: { path: string; hash: string; bytes: number }[];
   } | null;
+  browserReference?: { url: string; authorized: boolean };
   lastReferencePageId?: string;
   references?: Record<
     string,
@@ -54,6 +55,10 @@ export interface SourceProjectState {
 export interface SourceProjectBridge {
   state(id: string): Promise<SourceProjectState>;
   openReference(id: string, url: string): Promise<void>;
+  authorizeReference(
+    id: string,
+    authorized: boolean,
+  ): Promise<SourceProjectState>;
   captureReference(
     id: string,
     pageId?: string,

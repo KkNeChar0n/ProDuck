@@ -1,3 +1,4 @@
+import { ReferenceQuestion } from "./reference-agent.js";
 import {
   independentInstructions,
   independentResult,
@@ -86,9 +87,18 @@ export interface Revision {
   selfValidation?: PrototypeValidation;
 }
 export class SourceProjectService {
-  private referencePreparation?: (id: string, pageId: string) => Promise<void>;
+  private referencePreparation?: (
+    id: string,
+    pageId: string,
+    options: {
+      signal: AbortSignal;
+      context: string;
+      answers: string;
+      progress: (message: string) => void;
+    },
+  ) => Promise<void>;
   setReferencePreparation(
-    prepare: (id: string, pageId: string) => Promise<void>,
+    prepare: NonNullable<SourceProjectService["referencePreparation"]>,
   ) {
     this.referencePreparation = prepare;
   }
@@ -222,7 +232,23 @@ export class SourceProjectService {
     requirePhase(this.projects.context(id).workspace, ["understand"]);
     if (this.running.has(id)) throw new Error("请先停止当前任务");
     const snapshot = importSource(path, this.projects.context(id).workspace);
-    const state: State = { snapshot, memory: "", candidates: {} };
+    const state: State = {
+      snapshot,
+      memory: "",
+      candidates: {},
+      browserReference: this.state(id).browserReference,
+    };
+    this.save(id, state);
+    return state;
+  }
+  configureReference(
+    id: string,
+    config: NonNullable<SourceProjectState["browserReference"]>,
+  ) {
+    if (this.running.has(id))
+      throw Error("请先停止当前绘制任务再调整浏览器授权");
+    const state = this.state(id);
+    state.browserReference = config;
     this.save(id, state);
     return state;
   }
@@ -729,7 +755,6 @@ export class SourceProjectService {
   async generate(id: string, pageId: string, redraw = false) {
     requirePhase(this.projects.context(id).workspace, ["understand"]);
     if (this.running.has(id)) throw new Error("当前已有任务在运行");
-    await this.referencePreparation?.(id, pageId);
     return this.run(
       id,
       {
@@ -762,6 +787,32 @@ export class SourceProjectService {
             !this.versions.list(id).find((v) => v.id === vid)?.approved
           )
             throw Error("请先通过上一模块的页面");
+        if (this.referencePreparation) {
+          try {
+            await this.referencePreparation(id, pageId, {
+              signal,
+              context: this.independentContext(id, state, pageId),
+              answers:
+                this.clarifications?.history(id, this.operation(state)) || "[]",
+              progress: (message) => {
+                state.task!.message = message;
+                this.save(id, state);
+              },
+            });
+            signal.throwIfAborted();
+            const current = this.state(id);
+            state.references = current.references;
+            state.lastReferencePageId = current.lastReferencePageId;
+          } catch (error) {
+            if (error instanceof ReferenceQuestion && this.clarifications)
+              this.clarifications.pause(
+                id,
+                this.operation(state),
+                error.question,
+              );
+            throw error;
+          }
+        }
         const baselineId = state.candidates[pageId];
         // Repeated generation always produces a separate candidate; approved history stays intact.
         const text = await this.ask(

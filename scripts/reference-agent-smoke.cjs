@@ -1,0 +1,189 @@
+const { app } = require("electron");
+const { mkdtempSync, rmSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join, resolve } = require("node:path");
+const { pathToFileURL } = require("node:url");
+const assert = require("node:assert/strict");
+const root = mkdtempSync(join(tmpdir(), "produck-auto-reference-"));
+app.setPath("userData", join(root, "profile"));
+app.on("window-all-closed", () => {});
+(async () => {
+  await app.whenReady();
+  const base = process.env.PRODUCK_TEST_APP_ROOT || resolve(".");
+  const { ReferenceController } = await import(
+    pathToFileURL(join(base, "dist/desktop/reference-controller.js")).href
+  );
+  const { ReferenceQuestion } = await import(
+    pathToFileURL(join(base, "dist/source-project/reference-agent.js")).href
+  );
+  let writes = 0;
+  const server = require("node:http").createServer((req, res) => {
+    if (req.method !== "GET") writes++;
+    res.setHeader("Content-Type", "text/html;charset=utf-8");
+    res.end(
+      req.url.startsWith("/items/7")
+        ? "<h1>记录详情</h1><p>示例记录七</p>"
+        : req.url === "/items"
+          ? `<h1>记录列表</h1><a href="/items/7">查看详情</a><button type="button" onclick="document.querySelector('#form').hidden=false">新增</button><section id="form" role="dialog" hidden><h2>新增记录</h2><label>名称<input required></label><button onclick="fetch('/write',{method:'POST'})">保存</button></section>`
+          : '<h1>系统首页</h1><button role="menuitem" onclick="location.href=\'/items\'">记录管理</button>',
+    );
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const url = "http://127.0.0.1:" + server.address().port;
+  const pages = [
+    { id: "list", title: "记录列表", route: "/items", moduleId: "records" },
+    {
+      id: "new",
+      title: "新增记录",
+      route: "/items",
+      role: "新增",
+      moduleId: "records",
+    },
+    {
+      id: "detail",
+      title: "记录详情",
+      route: "/items/:id",
+      role: "详情",
+      moduleId: "records",
+    },
+  ];
+  let state = { snapshot: { pages }, references: {} },
+    captures = 0,
+    target = "new";
+  const source = {
+    state: () => structuredClone(state),
+    configureReference: (_id, config) => {
+      state.browserReference = config;
+      return structuredClone(state);
+    },
+    attachReference: (_id, visual, pageId) => {
+      captures++;
+      state.references[pageId] = { url: visual.sample.url };
+      state.last = visual;
+      return structuredClone(state);
+    },
+  };
+  const models = {
+    request: async (_id, prompt) => ({ prompt }),
+    capabilities: () => ({ image: "unsupported" }),
+  };
+  let decisionCount = 0;
+  const stream = async function* (request) {
+    decisionCount++;
+    const prompt = request.prompt;
+    const current = JSON.parse(
+      prompt.split("当前页面：")[1].split("\n可点击控件：")[0],
+    );
+    const controls = JSON.parse(
+      prompt.split("可点击控件：")[1].split("\n可导航地址：")[0],
+    );
+    let decision;
+    if (target === "ask")
+      decision = {
+        action: "ask",
+        question: "希望参考哪个新增入口？",
+        options: ["补充入口", "本页仅按源码绘制"],
+      };
+    else if (target === "new" && current.text.includes("新增记录"))
+      decision = { action: "done", reason: "新增记录弹窗、名称字段已显示" };
+    else if (target === "detail" && current.url.endsWith("/items/7"))
+      decision = { action: "done", reason: "记录详情与示例记录七已显示" };
+    else {
+      const control = controls.find(
+        (c) =>
+          c.text ===
+          (current.url.endsWith("/items")
+            ? target === "new"
+              ? "新增"
+              : "查看详情"
+            : "记录管理"),
+      );
+      assert(control, "model fixture sees required visible control");
+      decision = {
+        action: "click",
+        id: control.id,
+        reason: "打开当前目标页面",
+      };
+    }
+    yield JSON.stringify(decision);
+  };
+  let controller = new ReferenceController(source, models, stream);
+  const options = () => ({
+    signal: new AbortController().signal,
+    context: "记录管理模块：列表关联新增弹窗与记录详情。",
+    answers: "[]",
+    progress: () => {},
+  });
+  try {
+    await controller.open("fixture", url);
+    assert.equal(state.browserReference.authorized, false);
+    await controller.authorize("fixture", true);
+    assert.equal(
+      captures,
+      0,
+      "login authorization does not capture or create pages",
+    );
+    assert(state.browserReference.authorized);
+    await controller.prepare("fixture", "new", options());
+    assert.match(state.last.sample.text, /新增记录/);
+    assert(!state.last.sample.text.includes("系统首页"));
+    assert.equal(captures, 1);
+    const before = decisionCount;
+    await controller.prepare("fixture", "new", options());
+    assert.equal(decisionCount, before, "bound reference reused");
+    // Fresh controller must restore authorization and attach to the existing Chrome.
+    const previous = controller;
+    controller = new ReferenceController(source, models, stream);
+    target = "detail";
+    await controller.prepare("fixture", "detail", options());
+    assert(state.last.sample.url.endsWith("/items/7"));
+    assert.equal(captures, 2);
+    target = "ask";
+    await assert.rejects(
+      controller.prepare("fixture", "list", options()),
+      ReferenceQuestion,
+    );
+    assert.equal(captures, 2, "unconfirmed page is not saved");
+    const cancel = new AbortController();
+    await assert.rejects(
+      controller.prepare("fixture", "list", {
+        ...options(),
+        signal: cancel.signal,
+        progress: () => cancel.abort(),
+      }),
+    );
+    assert.equal(captures, 2);
+    await controller.prepare("fixture", "list", {
+      ...options(),
+      answers: JSON.stringify([{ answer: "本页仅按源码绘制" }]),
+    });
+    assert.equal(captures, 2);
+    await controller.authorize("fixture", false);
+    await controller.prepare("fixture", "list", options());
+    assert.equal(captures, 2);
+    await controller.capture("fixture", "detail");
+    assert.equal(
+      captures,
+      3,
+      "revoking automation still allows manual supplemental capture",
+    );
+    previous.close();
+    assert.equal(writes, 0);
+    console.log(
+      "PASS automatic reference: login without capture, menu, new dialog, dynamic detail, restart/reconnect, reuse, question, cancel, source-only and revoke; no business writes",
+    );
+  } finally {
+    controller.close();
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
+})()
+  .then(async () => {
+    await new Promise((r) => setTimeout(r, 500));
+    rmSync(root, { recursive: true, force: true });
+    app.exit(0);
+  })
+  .catch((e) => {
+    console.error(e);
+    app.exit(1);
+  });

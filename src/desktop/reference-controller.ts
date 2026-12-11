@@ -1,3 +1,9 @@
+import {
+  browseForReference,
+  sourceOnlyChosen,
+} from "../source-project/reference-agent.js";
+import { streamModel } from "../agent/model-client.js";
+import type { ModelService } from "../agent/model-service.js";
 import { join } from "node:path";
 import { app } from "electron";
 import { DataBrowser, safeDataUrl } from "./data-browser.js";
@@ -8,7 +14,50 @@ export class ReferenceController {
     { browser: DataBrowser; url: string; ready?: boolean }
   >();
   private active = new Set<string>();
-  constructor(private source: SourceProjectService) {}
+  constructor(
+    private source: SourceProjectService,
+    private models: ModelService,
+    private stream = streamModel,
+  ) {}
+  async authorize(id: string, authorized: boolean) {
+    const config = this.source.state(id).browserReference;
+    if (!config?.url) throw Error("请先打开参考 Chrome");
+    if (this.active.has(id)) throw Error("请先停止当前自动浏览");
+    if (authorized) {
+      const entry = await this.entry(id);
+      try {
+        await entry.browser.connect();
+        await entry.browser.sample(new AbortController().signal);
+      } finally {
+        await entry.browser.disconnect();
+      }
+      entry.ready = true;
+    } else {
+      const entry = this.browsers.get(id);
+      if (entry) {
+        await entry.browser.disconnect();
+        entry.ready = false;
+      }
+    }
+    return this.source.configureReference(id, { ...config, authorized });
+  }
+  private async entry(id: string, signal?: AbortSignal) {
+    let entry = this.browsers.get(id);
+    if (!entry) {
+      const config = this.source.state(id).browserReference;
+      if (!config?.url) throw Error("请先打开参考 Chrome 并登录授权");
+      entry = {
+        browser: new DataBrowser(
+          join(app.getPath("userData"), "reference-browser", id),
+        ),
+        url: config.url,
+        ready: config.authorized,
+      };
+      this.browsers.set(id, entry);
+    }
+    await entry.browser.open(entry.url, signal);
+    return entry;
+  }
   async open(id: string, url: string) {
     if (this.active.has(id)) throw Error("正在采集参考，请稍候");
     const valid = safeDataUrl(url);
@@ -26,6 +75,7 @@ export class ReferenceController {
     await entry.browser.open(valid);
     entry.url = valid;
     entry.ready = false;
+    this.source.configureReference(id, { url: valid, authorized: false });
   }
   async capture(id: string, pageId?: string, navigate = false) {
     if (this.active.has(id)) throw Error("正在采集参考，请稍候");
@@ -64,21 +114,79 @@ export class ReferenceController {
       this.active.delete(id);
     }
   }
-  async prepare(id: string, pageId: string) {
-    const entry = this.browsers.get(id);
+  async prepare(
+    id: string,
+    pageId: string,
+    options: {
+      signal: AbortSignal;
+      context: string;
+      answers: string;
+      progress(message: string): void;
+    },
+  ) {
     const state = this.source.state(id),
       page = state.snapshot?.pages.find((p) => p.id === pageId);
-    // A confirmed login enables per-page reads; preserve deliberately captured dialog states.
     if (
-      !entry?.ready ||
-      !entry.browser.available ||
+      !state.browserReference?.authorized ||
       !page ||
-      state.references?.[pageId] ||
-      page.kind === "gate" ||
-      page.route.includes(":")
+      state.references?.[pageId]
     )
       return;
-    await this.capture(id, pageId, true);
+    if (this.active.has(id)) throw Error("当前版本正在浏览，请稍候");
+    this.active.add(id);
+    let browser: DataBrowser | undefined;
+    const stop = () => {
+      void browser?.disconnect();
+    };
+    options.signal.addEventListener("abort", stop, { once: true });
+    try {
+      options.signal.throwIfAborted();
+      // An explicit answer is scoped to this page's clarification history.
+      if (sourceOnlyChosen(options.answers)) {
+        options.progress("本页按你的选择仅依据源码绘制");
+        return;
+      }
+      options.progress("正在连接已授权的参考 Chrome");
+      browser = (await this.entry(id, options.signal)).browser;
+      options.signal.throwIfAborted();
+      await browser.connect();
+      const related = state.snapshot!.pages.filter(
+        (p) =>
+          p.id === page.id ||
+          (page.moduleId && p.moduleId === page.moduleId) ||
+          page.relatedPageIds?.includes(p.id) ||
+          p.id === page.parentPageId,
+      );
+      const visual = await browseForReference({
+        page,
+        pages: related,
+        ...options,
+        observe: () => browser!.observe(options.signal),
+        navigate: (url) => browser!.navigate(url, options.signal),
+        click: (target) => browser!.clickReference(target, options.signal),
+        decide: async (prompt, image) => {
+          const request = await this.models.request(id, prompt, options.signal);
+          request.maxTokens = 1800;
+          if (this.models.capabilities(id)?.image === "supported")
+            request.images = [{ mediaType: "image/png", base64: image }];
+          else
+            request.prompt += "\n本轮未发送截图，只能根据可见文字与布局判断。";
+          let text = "";
+          for await (const chunk of this.stream(request)) {
+            options.signal.throwIfAborted();
+            text += chunk;
+            if (text.length > 16000) throw Error("自动浏览决策过长，请重试");
+          }
+          return text;
+        },
+      });
+      options.signal.throwIfAborted();
+      if (visual) this.source.attachReference(id, visual, pageId);
+    } finally {
+      options.signal.removeEventListener("abort", stop);
+      await browser?.disconnect();
+      this.active.delete(id);
+    }
   }
   close() {
     for (const e of this.browsers.values()) e.browser.close();

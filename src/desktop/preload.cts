@@ -76,6 +76,12 @@ contextBridge.exposeInMainWorld(
     sourceProject: {
       openReference: (id: string, url: string) =>
         ipcRenderer.invoke("source-project:open-reference", id, url),
+      authorizeReference: (id: string, authorized: boolean) =>
+        ipcRenderer.invoke(
+          "source-project:authorize-reference",
+          id,
+          authorized,
+        ),
       captureReference: (id: string, pageId?: string, navigate?: boolean) =>
         ipcRenderer.invoke(
           "source-project:capture-reference",

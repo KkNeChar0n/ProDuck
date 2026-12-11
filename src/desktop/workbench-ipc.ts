@@ -60,9 +60,9 @@ export function registerWorkbenchIpc(
     validatePrototype,
     clarifications,
   );
-  const referenceBrowser = new ReferenceController(sourceProject);
-  sourceProject.setReferencePreparation((id, pageId) =>
-    referenceBrowser.prepare(id, pageId),
+  const referenceBrowser = new ReferenceController(sourceProject, models);
+  sourceProject.setReferencePreparation((id, pageId, options) =>
+    referenceBrowser.prepare(id, pageId, options),
   );
   const versionWorkflow = new VersionWorkflow(
     projects,
@@ -173,6 +173,14 @@ export function registerWorkbenchIpc(
     (e, id: string, url: string) => {
       trusted(e, id);
       return referenceBrowser.open(id, url);
+    },
+  );
+  ipcMain.handle(
+    "source-project:authorize-reference",
+    (e, id: string, authorized: boolean) => {
+      trusted(e, id);
+      if (typeof authorized !== "boolean") throw Error("授权选择无效");
+      return referenceBrowser.authorize(id, authorized);
     },
   );
   ipcMain.handle(

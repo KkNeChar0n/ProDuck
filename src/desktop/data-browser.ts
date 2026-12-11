@@ -1,3 +1,7 @@
+import {
+  canOpenReference,
+  type ReferenceObservation,
+} from "../source-project/reference-agent.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -120,7 +124,8 @@ export class DataBrowser {
   get available() {
     return !!this.port;
   }
-  async open(url: string) {
+  async open(url: string, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     const valid = safeDataUrl(url);
     this.origin = new URL(valid).origin;
     if (!existsSync(this.executable))
@@ -129,6 +134,7 @@ export class DataBrowser {
     mkdirSync(this.profile, { recursive: true });
     const portFile = join(this.profile, "DevToolsActivePort");
     if (await this.reconnect(portFile)) {
+      signal?.throwIfAborted();
       // Keep the current page and login state when reconnecting after an app restart.
       const response = await fetch(`http://127.0.0.1:${this.port}/json/list`, {
         signal: AbortSignal.timeout(2000),
@@ -153,6 +159,7 @@ export class DataBrowser {
     }
     this.port = undefined;
     rmSync(portFile, { force: true });
+    signal?.throwIfAborted();
     const child = spawn(
       this.executable,
       [
@@ -177,7 +184,17 @@ export class DataBrowser {
       if (this.child === child) this.child = undefined;
     });
     for (let i = 0; i < 200; i++) {
-      if (await this.reconnect(portFile)) return;
+      if (signal?.aborted) {
+        if (this.child === child) {
+          child.kill();
+          this.child = undefined;
+        }
+        signal.throwIfAborted();
+      }
+      if (await this.reconnect(portFile)) {
+        signal?.throwIfAborted();
+        return;
+      }
       if (failure) break;
       await sleep(100);
     }
@@ -328,6 +345,42 @@ export class DataBrowser {
       layout: String(result.result?.value || "[]"),
       screenshot: String(shot.data || ""),
     };
+  }
+  async observe(signal: AbortSignal): Promise<ReferenceObservation> {
+    const visual = await this.visual(signal);
+    const result = await this.client!.send("Runtime.evaluate", {
+      returnByValue: true,
+      expression: `(()=>{const elements=Array.from(document.querySelectorAll('a[href],button,[role="button"],[role="menuitem"],.el-sub-menu__title,.ant-menu-submenu-title')).filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&!e.disabled}).slice(0,160);window.__produckReferenceControls=elements;return {loginRequired:Array.from(document.querySelectorAll('input[type="password"]')).some(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0}),controls:elements.map((e,id)=>({id,text:(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||'').trim().slice(0,160),kind:e.matches('a[href]')?'link':e.matches('[role="menuitem"],.el-sub-menu__title,.ant-menu-submenu-title')?'menu':'button',url:e.matches('a[href]')?e.href:undefined}))}})()`,
+    });
+    signal.throwIfAborted();
+    const observation = result.result?.value;
+    if (!observation || !Array.isArray(observation.controls))
+      throw Error("无法识别当前页面入口，请重试");
+    return { ...visual, ...observation };
+  }
+  async clickReference(id: number, signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (!Number.isInteger(id) || id < 0 || id >= 160)
+      throw Error("页面入口无效");
+    const c = this.client!;
+    const result = await c.send("Runtime.evaluate", {
+      returnByValue: true,
+      expression: `(()=>{const e=window.__produckReferenceControls?.[${id}];if(!e?.isConnected||e.disabled)return null;const r=e.getBoundingClientRect();if(!r.width||!r.height)return null;return {text:(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||'').trim().slice(0,160),kind:e.matches('a[href]')?'link':e.matches('[role="menuitem"],.el-sub-menu__title,.ant-menu-submenu-title')?'menu':'button',url:e.matches('a[href]')?e.href:undefined,submit:e.type==='submit'&&!!e.form}})()`,
+    });
+    const control = result.result?.value;
+    if (!control || control.submit || !canOpenReference(control))
+      throw Error(
+        "该入口可能提交真实数据，未执行；请提供页面入口说明或仅按源码绘制",
+      );
+    if (control.url) safeDataUrl(control.url, this.origin);
+    signal.throwIfAborted();
+    const clicked = await c.send("Runtime.evaluate", {
+      returnByValue: true,
+      expression: `(()=>{const e=window.__produckReferenceControls?.[${id}];if(!e?.isConnected)return false;const text=(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||'').trim().slice(0,160);if(text!==${JSON.stringify(control.text)})return false;const old=e.getAttribute('target');if(e.matches('a'))e.setAttribute('target','_self');e.click();if(old===null)e.removeAttribute('target');else e.setAttribute('target',old);return true})()`,
+    });
+    if (!clicked.result?.value) throw Error("页面入口已变化，请重试");
+    await sleep(500);
+    signal.throwIfAborted();
   }
   async navigate(url: string, signal: AbortSignal) {
     if (signal.aborted) throw new Error("采集已停止");

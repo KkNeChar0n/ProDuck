@@ -410,7 +410,7 @@ async function wait(check, label = "condition") {
     server.address().port +
     imported.snapshot.pages.find((p) => p.id === pageId).route;
   await wc.executeJavaScript(
-    `(()=>{const panel=document.querySelector('[aria-label="浏览器视觉参考"]');panel.open=true;const input=panel.querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(referenceUrl)});input.dispatchEvent(new Event('input',{bubbles:true}))})()`,
+    `(()=>{const panel=document.querySelector('[aria-label="浏览器视觉参考"]');panel.open=true;panel.querySelectorAll('details').forEach(d=>d.open=true);const input=panel.querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(referenceUrl)});input.dispatchEvent(new Event('input',{bubbles:true}))})()`,
   );
   await wc.executeJavaScript(
     "[...document.querySelectorAll('[aria-label=\"浏览器视觉参考\"] button')].find(b=>b.textContent==='打开参考 Chrome').click()",
@@ -428,9 +428,31 @@ async function wait(check, label = "condition") {
     ),
     "",
   );
+  await wc.executeJavaScript(
+    "[...document.querySelectorAll('[aria-label=\"浏览器视觉参考\"] button')].find(b=>b.textContent==='已登录，允许自动浏览').click()",
+  );
+  await wait(
+    async () =>
+      (await invoke("sourceProject.state", id)).browserReference?.authorized,
+    "one-time browser authorization",
+  );
+  assert.equal(
+    Object.keys((await invoke("sourceProject.state", id)).references || {})
+      .length,
+    0,
+    "authorization does not capture the current page",
+  );
+  await wc.executeJavaScript(
+    "[...document.querySelectorAll('[aria-label=\"浏览器视觉参考\"] button')].find(b=>b.textContent==='关闭自动浏览').click()",
+  );
+  await wait(
+    async () =>
+      !(await invoke("sourceProject.state", id)).browserReference?.authorized,
+    "browser authorization revoked",
+  );
   const beforeReferenceRequests = requestCount;
   await wc.executeJavaScript(
-    "[...document.querySelectorAll('[aria-label=\"浏览器视觉参考\"] button')].find(b=>b.textContent==='已登录，读取当前页').click()",
+    "[...document.querySelectorAll('[aria-label=\"浏览器视觉参考\"] button')].find(b=>b.textContent==='读取当前页作为补充').click()",
   );
   await wait(
     () =>
@@ -463,7 +485,7 @@ async function wait(check, label = "condition") {
     "ambiguous route fixture",
   );
   await wc.executeJavaScript(
-    "[...document.querySelectorAll('[aria-label=\"浏览器视觉参考\"] button')].find(b=>b.textContent==='已登录，读取当前页').click()",
+    "[...document.querySelectorAll('[aria-label=\"浏览器视觉参考\"] button')].find(b=>b.textContent==='读取当前页作为补充').click()",
   );
   await wait(
     () =>
