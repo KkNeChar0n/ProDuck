@@ -31,3 +31,6 @@
 
 ## 自动浏览结果归属
 ReferenceController.prepare 只返回观察结果，不调用外部手动采集入口 attachReference。SourceProjectService.generate 检查取消后，在自身持有的 state 上通过私有 storeReference 保存，再进入模型生成。手动入口继续拒绝并发操作。测试必须连接真实 SourceProjectService 与 ReferenceController，不能仅通过不含任务锁的 mock source 验证浏览器。
+
+## 主流程操作判定
+主流程接受 click、select、check，并保持末步结果断言及运行时结果变化检查。下拉与勾选不能因缺少 click 被拒绝；仅断言、只有输入或没有结果验证仍不合格。

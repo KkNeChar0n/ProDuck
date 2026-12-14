@@ -87,3 +87,41 @@ test("scenario protocol rejects scripts and unverified flows", () => {
     /本地/,
   );
 });
+
+test("flow accepts select and check with outcomes but rejects unverified actions", () => {
+  const data = {
+    name: "data",
+    purpose: "data",
+    steps: [{ action: "expect-count", selector: ".record", min: 3 }],
+  };
+  for (const action of [
+    { action: "select", selector: "select", value: "20" },
+    { action: "check", selector: "input", checked: true },
+  ]) {
+    const flow = {
+      name: action.action,
+      purpose: "flow",
+      steps: [
+        action,
+        { action: "expect-text", selector: "#result", value: "已更新" },
+      ],
+    };
+    assert.equal(parseScenarios([data, flow]).length, 2);
+    assert.throws(
+      () => parseScenarios([data, { ...flow, steps: [action] }]),
+      /断言/,
+    );
+  }
+  assert.throws(
+    () =>
+      parseScenarios([
+        data,
+        {
+          name: "unchanged",
+          purpose: "flow",
+          steps: [{ action: "expect-text", selector: "h1", value: "标题" }],
+        },
+      ]),
+    /实际点击、选择或勾选/,
+  );
+});

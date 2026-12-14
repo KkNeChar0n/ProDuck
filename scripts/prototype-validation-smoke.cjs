@@ -182,6 +182,46 @@ app.on("window-all-closed", () => {});
     JSON.stringify(scenariosPassed),
   );
   assert.equal(scenariosPassed.scenarioCount, 4);
+  const { parseScenarios } = await load("contracts/prototype-scenarios.js");
+  const controlsHtml = `<html><body><div id="app"><h1>成员演示</h1><p id="seed">示例成员</p><select id="size"><option value="10">10</option><option value="20">20</option></select><p id="size-result">每页10条</p><input id="enabled" type="checkbox"><p id="enabled-result">已停用</p></div><script>window.__produckMounted=true;document.getElementById('size').onchange=e=>document.getElementById('size-result').textContent='每页'+e.target.value+'条';document.getElementById('enabled').onchange=e=>document.getElementById('enabled-result').textContent=e.target.checked?'已启用':'已停用';</script></body></html>`;
+  const controlsPlan = parseScenarios([
+    {
+      name: "示例成员",
+      purpose: "data",
+      steps: [{ action: "expect-text", selector: "#seed", value: "示例成员" }],
+    },
+    {
+      name: "切换每页条数",
+      purpose: "flow",
+      steps: [
+        { action: "select", selector: "#size", value: "20" },
+        { action: "expect-text", selector: "#size-result", value: "每页20条" },
+      ],
+    },
+    {
+      name: "启用成员",
+      purpose: "flow",
+      steps: [
+        { action: "check", selector: "#enabled", checked: true },
+        { action: "expect-text", selector: "#enabled-result", value: "已启用" },
+      ],
+    },
+  ]);
+  const controls = await validatePrototype(
+    controlsHtml,
+    new AbortController().signal,
+    controlsPlan,
+  );
+  assert.equal(controls.status, "passed", JSON.stringify(controls));
+  const brokenControls = await validatePrototype(
+    controlsHtml.replace("e.target.checked?'已启用':'已停用'", "'已停用'"),
+    new AbortController().signal,
+    controlsPlan,
+  );
+  assert.equal(brokenControls.status, "failed", "勾选未改变业务结果必须失败");
+  console.log(
+    "PASS select/check flows: actual outcomes accepted; unchanged outcome rejected",
+  );
   const dead = await validatePrototype(
     scenarioHtml.replace("rows.appendChild(row);", ""),
     new AbortController().signal,
