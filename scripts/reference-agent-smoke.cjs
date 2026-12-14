@@ -124,7 +124,8 @@ app.on("window-all-closed", () => {});
       "login authorization does not capture or create pages",
     );
     assert(state.browserReference.authorized);
-    await controller.prepare("fixture", "new", options());
+    const newVisual = await controller.prepare("fixture", "new", options());
+    source.attachReference("fixture", newVisual, "new");
     assert.match(state.last.sample.text, /新增记录/);
     assert(!state.last.sample.text.includes("系统首页"));
     assert.equal(captures, 1);
@@ -135,7 +136,12 @@ app.on("window-all-closed", () => {});
     const previous = controller;
     controller = new ReferenceController(source, models, stream);
     target = "detail";
-    await controller.prepare("fixture", "detail", options());
+    const detailVisual = await controller.prepare(
+      "fixture",
+      "detail",
+      options(),
+    );
+    source.attachReference("fixture", detailVisual, "detail");
     assert(state.last.sample.url.endsWith("/items/7"));
     assert.equal(captures, 2);
     target = "ask";
@@ -167,6 +173,72 @@ app.on("window-all-closed", () => {});
       3,
       "revoking automation still allows manual supplemental capture",
     );
+    const load = (p) => import(pathToFileURL(join(base, "dist", p)).href);
+    const { openProjectDatabase } = await load("projects/storage.js");
+    const { ProjectRepository } = await load("projects/repository.js");
+    const { PrototypeRepository } = await load("prototypes/repository.js");
+    const { SourceProjectService } = await load("source-project/service.js");
+    const { mkdirSync, writeFileSync } = require("node:fs");
+    const input = join(root, "source");
+    mkdirSync(join(input, "src/views"), { recursive: true });
+    writeFileSync(
+      join(input, "package.json"),
+      '{"dependencies":{"vue":"^3.5.0"}}',
+    );
+    writeFileSync(
+      join(input, "src/views/New.vue"),
+      "<template><h1>新增记录</h1><input required></template>",
+    );
+    const db = openProjectDatabase(join(root, "integration.sqlite"));
+    let realController;
+    try {
+      const projects = new ProjectRepository(db, join(root, "workspace.json"));
+      mkdirSync(join(root, "workspace"), { recursive: true });
+      const project = projects.create("自动浏览联动", join(root, "workspace"));
+      const scope = projects.createRelease(project.id, "V1").id;
+      let generationReached = false;
+      const realSource = new SourceProjectService(
+        projects,
+        new PrototypeRepository(db, projects),
+        {
+          request: async (_id, prompt) => {
+            assert(prompt.includes("新增记录"));
+            assert(realSource.state(scope).references?.[realPage]);
+            generationReached = true;
+            throw Error("FIXTURE_GENERATION_REACHED");
+          },
+        },
+      );
+      const imported = realSource.import(scope, input);
+      const realPage = imported.snapshot.pages[0].id;
+      realSource.approveMemory(scope, "新增记录通过列表入口打开表单");
+      realController = new ReferenceController(realSource, models, stream);
+      target = "new";
+      await realController.open(scope, url);
+      await realController.authorize(scope, true);
+      realSource.setReferencePreparation(async (id, pageId, opts) => {
+        assert.equal(realSource.state(id).task.state, "running");
+        assert.throws(
+          () => realSource.attachReference(id, newVisual, pageId),
+          /手动补充参考/,
+        );
+        return realController.prepare(id, pageId, opts);
+      });
+      const generated = await realSource.generate(scope, realPage);
+      assert(
+        generationReached,
+        "real source task proceeds past automatic reference persistence",
+      );
+      assert.equal(generated.task.message, "FIXTURE_GENERATION_REACHED");
+      assert(generated.references[realPage]);
+      assert.equal(generated.lastReferencePageId, realPage);
+      console.log(
+        "PASS real SourceProjectService + ReferenceController + Chrome: running task saves its own evidence and reaches generation; manual concurrent capture stays blocked",
+      );
+    } finally {
+      realController?.close();
+      db.close();
+    }
     previous.close();
     assert.equal(writes, 0);
     console.log(

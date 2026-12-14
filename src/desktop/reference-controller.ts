@@ -181,7 +181,7 @@ export class ReferenceController {
         },
       });
       options.signal.throwIfAborted();
-      if (visual) this.source.attachReference(id, visual, pageId);
+      return visual;
     } finally {
       options.signal.removeEventListener("abort", stop);
       await browser?.disconnect();

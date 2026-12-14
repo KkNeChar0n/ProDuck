@@ -28,3 +28,6 @@
 
 ## 过期任务重试
 失败/停止任务的 baseline 源码标识与当前版本不同或无法读取时，状态返回 retryBlocked，后端拒绝重新执行，界面改为返回当前页面清单。理解阶段默认选当前 candidates 中的原型，历史版本保留显式查看入口。重试按钮立即显示正在重试，接收失败状态时展示失败原因，不仅依赖抛异常。历史原型的自检/审批入口说明其只供历史查看。
+
+## 自动浏览结果归属
+ReferenceController.prepare 只返回观察结果，不调用外部手动采集入口 attachReference。SourceProjectService.generate 检查取消后，在自身持有的 state 上通过私有 storeReference 保存，再进入模型生成。手动入口继续拒绝并发操作。测试必须连接真实 SourceProjectService 与 ReferenceController，不能仅通过不含任务锁的 mock source 验证浏览器。

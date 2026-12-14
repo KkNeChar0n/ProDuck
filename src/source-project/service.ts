@@ -70,6 +70,11 @@ const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 const offlineInteractionRules =
   "复用源码的布局和组件，原型要能走完用户操作。保留业务表单的必填、格式和状态校验；公共实名/登录前置条件在普通页默认已完成，使用虚构身份与可操作权限，独立拦截页才测试完整认证。不能只删弹窗而让按钮继续被前置条件拦住。普通读取、新增、编辑、删除和业务内重新查询使用同一份前端临时数据，正常页面跳转后仍可看到本次操作，只有整体刷新才重置；新增必须将用户输入加入列表，不能仅弹“模拟新增，不会产生数据”；云资源连接、DNS/CA 验证、短信、支付等关键外部动作，按需在对应表单或弹窗提供原型专用的“模拟验证通过”或结果选择。未勾选时显示该业务实际的校验错误和修正路径（如核对凭据、确认 TXT 生效），保留输入供重试；不要把“请勾选模拟通过”、接口异常、空占位页当作业务反馈。勾选后经原有校验进入实际下一步，用虚构数据填足列表、后续选择和结果反馈。控件只影响对应外部结果，不跳过前置校验。校验通过后触发状态变化；原型全程隔离外部网络，不使用真实凭据。";
+type PreparedReference = {
+  sample: BrowserSample;
+  layout: string;
+  screenshot: string;
+};
 interface State extends SourceProjectState {
   snapshot: SourceSnapshot | null;
 }
@@ -97,7 +102,7 @@ export class SourceProjectService {
       answers: string;
       progress: (message: string) => void;
     },
-  ) => Promise<void>;
+  ) => Promise<PreparedReference | void>;
   setReferencePreparation(
     prepare: NonNullable<SourceProjectService["referencePreparation"]>,
   ) {
@@ -693,14 +698,18 @@ export class SourceProjectService {
     createOfflineApi(v.responses, v.demo);
     return v;
   }
-  attachReference(
+  attachReference(id: string, visual: PreparedReference, pageId?: string) {
+    requirePhase(this.projects.context(id).workspace, ["understand"]);
+    if (this.running.has(id))
+      throw Error("当前正在绘制，手动补充参考请等待任务结束");
+    return this.storeReference(id, this.state(id), visual, pageId);
+  }
+  private storeReference(
     id: string,
-    visual: { sample: BrowserSample; layout: string; screenshot: string },
+    state: State,
+    visual: PreparedReference,
     pageId?: string,
   ) {
-    requirePhase(this.projects.context(id).workspace, ["understand"]);
-    if (this.running.has(id)) throw Error("请等待当前任务结束");
-    const state = this.state(id);
     if (!state.snapshot)
       state.snapshot = {
         id: randomUUID(),
@@ -814,7 +823,7 @@ export class SourceProjectService {
             throw Error("请先通过上一模块的页面");
         if (this.referencePreparation) {
           try {
-            await this.referencePreparation(id, pageId, {
+            const visual = await this.referencePreparation(id, pageId, {
               signal,
               context: this.independentContext(id, state, pageId),
               answers:
@@ -825,9 +834,9 @@ export class SourceProjectService {
               },
             });
             signal.throwIfAborted();
-            const current = this.state(id);
-            state.references = current.references;
-            state.lastReferencePageId = current.lastReferencePageId;
+            // The running task owns this state. Persist its own evidence directly;
+            // the public manual-capture entry intentionally rejects concurrent work.
+            if (visual) this.storeReference(id, state, visual, pageId);
           } catch (error) {
             if (error instanceof ReferenceQuestion && this.clarifications)
               this.clarifications.pause(

@@ -165,6 +165,23 @@ test("reading without a selected page binds an imported route and keeps approval
     assert.deepEqual(paused.candidates, {});
     assert.equal(clarifications.list(id)[0].status, "pending");
     assert.match(clarifications.list(id)[0].question!.question, /新增入口/);
+    const cancelImport = source.import(id, input);
+    source.approveMemory(id, "已审核理解");
+    source.setReferencePreparation(async () => {
+      source.cancel(id);
+      return visual;
+    });
+    const cancelledReference = await source.generate(
+      id,
+      cancelImport.snapshot!.pages[0].id,
+    );
+    assert.equal(cancelledReference.task?.state, "cancelled");
+    assert.equal(
+      cancelledReference.references,
+      undefined,
+      "cancelled browser result must not persist",
+    );
+    assert.deepEqual(cancelledReference.candidates, {});
     const staleState = source.state(id);
     staleState.task = {
       state: "failed",
