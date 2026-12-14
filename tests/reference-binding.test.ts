@@ -165,6 +165,42 @@ test("reading without a selected page binds an imported route and keeps approval
     assert.deepEqual(paused.candidates, {});
     assert.equal(clarifications.list(id)[0].status, "pending");
     assert.match(clarifications.list(id)[0].question!.question, /新增入口/);
+    const staleState = source.state(id);
+    staleState.task = {
+      state: "failed",
+      action: "validate",
+      baselineId: "old",
+      message: "旧错误",
+      characters: 0,
+      startedAt: "2026-01-01T00:00:00Z",
+    };
+    writeFileSync(
+      join(projects.context(id).workspace, "source-project/state.json"),
+      JSON.stringify(staleState),
+    );
+    const staleService = new SourceProjectService(
+      projects,
+      {
+        details: () => ({ sourceProject: { snapshotId: "older-snapshot" } }),
+      } as any,
+      {} as any,
+    );
+    assert.match(staleService.state(id).task!.retryBlocked!, /重新导入源码/);
+    await assert.rejects(staleService.retry(id), /返回当前页面清单/);
+    assert.equal(
+      staleService.state(id).task!.startedAt,
+      staleState.task.startedAt,
+    );
+    const matchingService = new SourceProjectService(
+      projects,
+      {
+        details: () => ({
+          sourceProject: { snapshotId: staleState.snapshot!.id },
+        }),
+      } as any,
+      {} as any,
+    );
+    assert.equal(matchingService.state(id).task!.retryBlocked, undefined);
   } finally {
     db.close();
     rmSync(root, { recursive: true, force: true });

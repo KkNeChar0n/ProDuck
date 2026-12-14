@@ -221,6 +221,24 @@ export class SourceProjectService {
       state.task.message = "上次任务已中断，可重试";
       this.save(id, state);
     }
+    if (state.task) {
+      delete state.task.retryBlocked;
+      if (
+        ["failed", "cancelled"].includes(state.task.state) &&
+        state.task.baselineId
+      ) {
+        try {
+          const snapshotId = this.versions.details(id, state.task.baselineId)
+            ?.sourceProject?.snapshotId;
+          if (snapshotId && snapshotId !== state.snapshot?.id)
+            state.task.retryBlocked =
+              "当前版本已经重新导入源码，这个任务对应的是之前的原型，重复执行不会恢复。请返回当前页面清单，制作或选择当前版本的原型。";
+        } catch {
+          state.task.retryBlocked =
+            "这个任务对应的原型已无法读取，请返回当前页面清单选择或制作原型。";
+        }
+      }
+    }
     state.legacyMemory = new UnderstandingRepository(this.projects).active(
       id,
     )?.markdown;
@@ -1450,7 +1468,9 @@ export class SourceProjectService {
       async (state, signal) => {
         const original = this.revision(id, versionId);
         if (original.snapshot.id !== state.snapshot?.id)
-          throw new Error("请切换到此源码快照对应的版本");
+          throw new Error(
+            "这个原型来自之前导入的源码，请返回当前页面清单制作或选择当前原型后再自检。",
+          );
         const checked = await this.checked(
           id,
           state,
@@ -1898,6 +1918,7 @@ export class SourceProjectService {
   async retry(id: string) {
     const task = this.state(id).task;
     if (!task || task.state === "running") throw new Error("没有可重试的任务");
+    if (task.retryBlocked) throw new Error(task.retryBlocked);
     if (task.action === "understand") return this.understand(id);
     if (task.action === "generate") return this.generate(id, task.pageId!);
     if (task.action === "validate") return this.validate(id, task.baselineId!);

@@ -61,6 +61,7 @@ export function Workbench({
     [details, setDetails] = useState<PrototypeDetails | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
+    [retrying, setRetrying] = useState(false),
     [ready, setReady] = useState(false),
     [runtimeIssue, setRuntimeIssue] = useState<string | null>(null),
     [reload, setReload] = useState(0),
@@ -91,11 +92,19 @@ export function Workbench({
   const frozen = Object.values(workflow.baseline?.candidates ?? {}).includes(
     selected,
   );
+  const historical =
+    !!details?.sourceProject &&
+    !!state?.snapshot &&
+    details.sourceProject.snapshotId !== state.snapshot.id;
   const selfCheckReason =
     lockReason ||
+    (historical
+      ? "这是之前导入源码的历史原型，请从当前页面清单选择或制作原型。"
+      : "") ||
     (frozen ? "这是已固定的现状基线，请进入正式迭代后在副本中自检。" : "");
   const approvalReason =
     lockReason ||
+    (historical ? "历史原型仅供查看，请先制作当前版本原型。" : "") ||
     (!ready
       ? "正在加载原型。"
       : current?.approved
@@ -154,9 +163,15 @@ export function Workbench({
       memorySource.current = s.memory;
       setMemory(s.memory);
     }
-    if (v[0]?.id && v[0].id !== known.current) {
-      known.current = v[0].id;
-      setSelected(v[0].id);
+    const eligible =
+      w.phase === "understand" && s.snapshot
+        ? v.filter((item) => Object.values(s.candidates).includes(item.id))
+        : v;
+    const latest = eligible[0]?.id || "";
+    const key = projectId + ":" + (s.snapshot?.id || "") + ":" + latest;
+    if (key !== known.current) {
+      known.current = key;
+      setSelected(latest);
     }
   }, [projectId]);
   useEffect(() => {
@@ -234,7 +249,12 @@ export function Workbench({
     setPicks([]);
     setPicking(false);
     setComparison(null);
-    if (!selected) return;
+    if (!selected) {
+      setDetails(null);
+      void desktop().workbench.hide();
+      onContext(null);
+      return;
+    }
     let alive = true;
     void desktop()
       .workbench.loadPrototype(projectId, selected, pendingRoute.current)
@@ -305,6 +325,7 @@ export function Workbench({
         ready &&
         current &&
         !details?.bundle &&
+        !historical &&
         !(
           workflow.phase === "iterate" &&
           Object.values(workflow.baseline?.candidates ?? {}).includes(
@@ -333,6 +354,7 @@ export function Workbench({
     onContext,
     workflow.phase,
     details?.bundle,
+    historical,
   ]);
   const controls = (
     <section className="source-workflow">
@@ -414,7 +436,7 @@ export function Workbench({
                 ? runtimeIssue
                   ? "生成完成，但页面运行失败，请先处理上方错误。"
                   : "请确认页面可正常操作后再通过审核。"
-                : state.task.message}
+                : state.task.retryBlocked || state.task.message}
             </p>
             {running && (
               <small>
@@ -441,19 +463,61 @@ export function Workbench({
                 停止
               </button>
             ) : (
-              ["failed", "cancelled"].includes(state.task.state) && (
+              ["failed", "cancelled"].includes(state.task.state) &&
+              (state.task.retryBlocked ? (
                 <button
                   disabled={busy}
+                  onClick={() => {
+                    setSelected(
+                      versions.find((v) =>
+                        Object.values(state.candidates).includes(v.id),
+                      )?.id || "",
+                    );
+                    setStep("draw");
+                    setError("");
+                    setNotice(
+                      "已返回当前页面清单，请从尚未制作的页面开始。历史原型仍保留在原型版本中。",
+                    );
+                  }}
+                >
+                  返回当前页面清单
+                </button>
+              ) : (
+                <button
+                  disabled={busy || retrying}
                   onClick={() =>
                     void perform(async () => {
-                      await desktop().sourceProject.retry(projectId);
-                      await refresh();
+                      setRetrying(true);
+                      setNotice("正在重新启动任务…");
+                      try {
+                        const result =
+                          await desktop().sourceProject.retry(projectId);
+                        setState(result);
+                        if (result.task?.state === "failed") {
+                          setError(
+                            "重试未完成：" +
+                              (result.task.retryBlocked || result.task.message),
+                          );
+                          setNotice("");
+                        } else
+                          setNotice(
+                            result.task?.state === "waiting-input"
+                              ? "任务已恢复，等待你回答当前问题。"
+                              : "本次重试已结束，请查看任务结果。",
+                          );
+                        await refresh();
+                      } catch (error) {
+                        setNotice("");
+                        throw error;
+                      } finally {
+                        setRetrying(false);
+                      }
                     })
                   }
                 >
-                  重试此任务
+                  {retrying ? "正在重试…" : "重试此任务"}
                 </button>
-              )
+              ))
             )}
           </div>
         )}
@@ -974,10 +1038,15 @@ export function Workbench({
           onDocuments={onDocuments}
         />
       )}
-      {["draw", "iterate"].includes(step) && selected && (
+      {["draw", "iterate"].includes(step) && versions.length > 0 && (
         <details className="source-version-tools">
           <summary>
-            当前原型 · {current?.approved ? "已通过" : "候选待审核"}
+            原型版本 ·{" "}
+            {historical || !selected
+              ? "历史记录可查看"
+              : current?.approved
+                ? "已通过"
+                : "候选待审核"}
           </summary>
           <label>
             原型版本
@@ -985,6 +1054,7 @@ export function Workbench({
               value={selected}
               onChange={(e) => setSelected(e.target.value)}
             >
+              <option value="">选择历史原型查看</option>
               {versions.map((v, i) => (
                 <option key={v.id} value={v.id}>
                   {versions.length - i} · {v.approved ? "已通过" : "候选"} ·{" "}

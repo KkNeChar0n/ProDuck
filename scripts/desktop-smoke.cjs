@@ -830,7 +830,22 @@ async function wait(check, label = "condition") {
   result = await invoke("sourceProject.generate", id, otherId);
   assert.equal(result.task.state, "failed");
   fail = false;
-  result = await invoke("sourceProject.retry", id);
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "[...document.querySelectorAll('.source-task button')].some(b=>b.textContent==='重试此任务')",
+      ),
+    "retry button visible",
+  );
+  await wc.executeJavaScript(
+    "[...document.querySelectorAll('.source-task button')].find(b=>b.textContent==='重试此任务').click()",
+  );
+  await wait(
+    async () =>
+      (await invoke("sourceProject.state", id)).task.state === "succeeded",
+    "retry click resumes task",
+  );
+  result = await invoke("sourceProject.state", id);
   assert.equal(result.task.state, "succeeded", result.task.message);
   await wait(
     () =>
