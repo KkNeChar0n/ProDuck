@@ -1,3 +1,4 @@
+import { ModuleUnderstanding } from "./ModuleUnderstanding";
 import { ReferencePanel } from "./ReferencePanel";
 import { reviewSections } from "../../contracts/page-groups";
 import { DataFillPanel } from "./DataFillPanel";
@@ -55,7 +56,6 @@ export function Workbench({
     [step, setStep] = useState<WorkbenchStep>("sources"),
     [path, setPath] = useState(""),
     [state, setState] = useState<SourceProjectState | null>(null),
-    [memory, setMemory] = useState(""),
     [versions, setVersions] = useState<PrototypeVersion[]>([]),
     [selected, setSelected] = useState(""),
     [details, setDetails] = useState<PrototypeDetails | null>(null),
@@ -71,8 +71,7 @@ export function Workbench({
     [notice, setNotice] = useState(""),
     [compareId, setCompareId] = useState(""),
     [comparison, setComparison] = useState<PrototypeComparison | null>(null);
-  const known = useRef(""),
-    memorySource = useRef("");
+  const known = useRef("");
   const currentPage = state?.snapshot?.pages.find(
     (p) => p.id === details?.page?.taskId,
   );
@@ -159,10 +158,6 @@ export function Workbench({
             ? "sources"
             : previous,
     );
-    if (s.memory !== memorySource.current) {
-      memorySource.current = s.memory;
-      setMemory(s.memory);
-    }
     const eligible =
       w.phase === "understand" && s.snapshot
         ? v.filter((item) => Object.values(s.candidates).includes(item.id))
@@ -670,43 +665,13 @@ export function Workbench({
                   {w}
                 </p>
               ))}
-              <button
-                className="primary"
+              <ModuleUnderstanding
+                id={projectId}
+                state={state}
                 disabled={busy || running}
-                onClick={() =>
-                  void perform(async () => {
-                    await desktop().sourceProject.understand(projectId);
-                    await refresh();
-                  })
-                }
-              >
-                {memory ? "重新理解产品" : "开始理解"}
-              </button>
-              {memory && (
-                <>
-                  <textarea
-                    className="source-memory"
-                    aria-label="产品理解"
-                    value={memory}
-                    onChange={(e) => setMemory(e.target.value)}
-                  />
-                  <button
-                    disabled={busy || running}
-                    onClick={() =>
-                      void perform(async () => {
-                        await desktop().sourceProject.approveMemory(
-                          projectId,
-                          memory,
-                        );
-                        await refresh();
-                        setStep("draw");
-                      })
-                    }
-                  >
-                    审核通过，进入绘制
-                  </button>
-                </>
-              )}
+                refresh={refresh}
+                draw={() => setStep("draw")}
+              />
             </>
           ) : (
             <p className="muted">

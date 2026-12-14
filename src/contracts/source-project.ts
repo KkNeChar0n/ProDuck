@@ -33,6 +33,7 @@ export interface SourceProjectState {
     string,
     { url: string; title: string; capturedAt: string }
   >;
+  knowledge?: import("./product-knowledge.js").ProductKnowledge;
   legacyMemory?: string;
   memory: string;
   approvedMemoryHash?: string;
@@ -68,6 +69,12 @@ export interface SourceProjectBridge {
   deletePage(id: string, pageId: string): Promise<boolean>;
   import(id: string, path?: string): Promise<SourceProjectState | null>;
   understand(id: string): Promise<SourceProjectState>;
+  prepareKnowledge(id: string): Promise<SourceProjectState>;
+  approveModule(
+    id: string,
+    moduleId: string,
+    input: import("./product-knowledge.js").ModuleApproval,
+  ): Promise<SourceProjectState>;
   approveMemory(id: string, markdown: string): Promise<SourceProjectState>;
   generate(
     id: string,

@@ -67,7 +67,7 @@ export function independentResult(
     !value ||
     typeof value.html !== "string" ||
     !/<\/html\s*>/i.test(value.html) ||
-    value.html.length > 30000
+    value.html.length > (repair ? 90000 : 30000)
   )
     throw new Error(
       "独立原型需要完整 HTML，且每页不超过30000字符；请缩小到当前页面",

@@ -222,6 +222,44 @@ app.on("window-all-closed", () => {});
   console.log(
     "PASS select/check flows: actual outcomes accepted; unchanged outcome rejected",
   );
+  const rowHtml = `<html><body><div id="app"><h1>列表</h1><table><tbody>${["甲", "乙", "丙"].map((name, i) => `<tr><td>${name}</td><td><button id="edit-${i}" class="edit">编辑</button></td></tr>`).join("")}</tbody></table><p id="result">未编辑</p></div><script>window.__produckMounted=true;document.querySelectorAll('.edit').forEach(b=>b.onclick=()=>document.getElementById('result').textContent='已编辑'+b.closest('tr').firstChild.textContent);</script></body></html>`;
+  const rowPlan = [
+    {
+      name: "三条记录",
+      purpose: "data",
+      steps: [{ action: "expect-count", selector: "tbody tr", min: 3 }],
+    },
+    {
+      name: "编辑代表记录",
+      purpose: "flow",
+      steps: [
+        { action: "click", selector: "#edit-0" },
+        { action: "expect-text", selector: "#result", value: "已编辑甲" },
+      ],
+    },
+  ];
+  const rowReport = await validatePrototype(
+    rowHtml,
+    new AbortController().signal,
+    rowPlan,
+  );
+  assert.equal(rowReport.status, "passed", JSON.stringify(rowReport));
+  assert(rowReport.interactionOutline.includes("edit-0"));
+  const toolbarReport = await validatePrototype(
+    rowHtml.replace(
+      "<h1>列表</h1>",
+      '<h1>列表</h1><button class="edit">编辑</button>',
+    ),
+    new AbortController().signal,
+    rowPlan,
+  );
+  assert(
+    toolbarReport.errors.some((e) => e.includes("未覆盖主要入口：编辑")),
+    "separate edit entry must remain uncovered",
+  );
+  console.log(
+    "PASS repeated-row coverage: representative edit accepted; separate toolbar edit still required",
+  );
   const dead = await validatePrototype(
     scenarioHtml.replace("rows.appendChild(row);", ""),
     new AbortController().signal,

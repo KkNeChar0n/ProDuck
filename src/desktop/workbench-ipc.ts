@@ -213,6 +213,22 @@ export function registerWorkbenchIpc(
       return sourceProject.import(id, path);
     },
   );
+  ipcMain.handle("source-project:prepare-knowledge", (e, id: string) => {
+    trusted(e, id);
+    return sourceProject.prepareKnowledge(id);
+  });
+  ipcMain.handle(
+    "source-project:approve-module",
+    (
+      e,
+      id: string,
+      moduleId: string,
+      input: import("../contracts/product-knowledge.js").ModuleApproval,
+    ) => {
+      trusted(e, id);
+      return sourceProject.approveModule(id, moduleId, input);
+    },
+  );
   ipcMain.handle("source-project:understand", (e, id: string) => {
     trusted(e, id);
     return sourceProject.understand(id);
@@ -340,6 +356,33 @@ export function registerWorkbenchIpc(
       const id = record.releaseId,
         op = record.operation;
       if (op.kind === "source") {
+        const current = sourceProject.state(id);
+        const candidate = op.pageId && current.candidates[op.pageId];
+        const saved =
+          candidate && versions.list(id).find((v) => v.id === candidate);
+        // A generation failure may have saved a candidate, changing its own fingerprint.
+        // Only the latest matching failed task may resume that newly saved candidate.
+        if (
+          record.status === "failed" &&
+          op.action === "generate" &&
+          current.snapshot?.id === op.snapshotId &&
+          current.task?.state === "failed" &&
+          ["generate", "validate"].includes(current.task.action) &&
+          record.updatedAt >= current.task.startedAt &&
+          current.task.pageId === op.pageId &&
+          saved &&
+          saved.createdAt >= current.task.startedAt &&
+          sourceProject.revision(id, saved.id).independent &&
+          sourceProject.revision(id, saved.id).selfValidation?.status ===
+            "failed"
+        ) {
+          const next = await sourceProject.validate(id, saved.id);
+          if (next.task?.state === "succeeded")
+            clarifications.completeRetry(id, record.id);
+          else if (next.task?.state === "failed")
+            clarifications.fail(id, record.id, next.task.message);
+          return next;
+        }
         if (
           sourceProject.state(id).snapshot?.id !== op.snapshotId ||
           sourceProject.fingerprint(id) !== op.fingerprint

@@ -14,6 +14,7 @@ export interface PrototypeValidation {
   history?: { attempt: number; errors: string[] }[];
   coverage: string;
   scenarioCount?: number;
+  interactionOutline?: string;
 }
 export type PrototypeValidator = (
   html: string,

@@ -266,6 +266,13 @@ test("independent failed repairs are bounded, preserved and do not erase the can
     const page = source.state(id).snapshot!.pages[0],
       state = await source.generate(id, page.id);
     assert.equal(repairs, 2);
+    const retried = await source.retry(id);
+    assert.equal(
+      retried.task?.action,
+      "validate",
+      "retry resumes the saved independent candidate rather than generating again",
+    );
+    assert.equal(repairs, 4);
     assert.equal(state.task?.state, "failed");
     assert.match(state.task!.message, /fixture model unavailable/);
     assert(source.revision(id, state.candidates[page.id]).independent);

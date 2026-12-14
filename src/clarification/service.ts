@@ -317,6 +317,13 @@ export class ClarificationService {
     r.error = message;
     this.save(r);
   }
+  completeRetry(id: string, recordId: string) {
+    const record = this.get(id, recordId);
+    if (record.status !== "failed") return;
+    record.status = "complete";
+    delete record.error;
+    this.save(record);
+  }
   cancel(id: string, recordId: string) {
     const r = this.get(id, recordId);
     if (r.status === "checking")

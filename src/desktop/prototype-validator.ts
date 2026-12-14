@@ -138,6 +138,13 @@ export const validatePrototype: PrototypeValidator = async (
     if (!s.mounted || s.nodes < 2 || !s.text?.trim())
       errors.add("页面未成功挂载或内容为空");
     await inspect("首次加载与页面内容");
+    report.interactionOutline = await evaluate(
+      `(()=>[...document.querySelectorAll('button,a,input,select,textarea,form,table,tbody,tr,th,td,dialog,[role="dialog"],[role="button"]')].slice(0,160).map(e=>({tag:e.tagName,id:e.id,classes:e.className,name:e.getAttribute('name'),type:e.getAttribute('type'),required:e.required,value:e.value,text:(e.textContent||'').trim().slice(0,100)})))()`,
+    );
+    report.interactionOutline = JSON.stringify(report.interactionOutline).slice(
+      0,
+      12000,
+    );
     if (scenarios?.length) {
       const plan = parseScenarios(scenarios);
       const evidence = await evaluate(
@@ -153,7 +160,7 @@ export const validatePrototype: PrototypeValidator = async (
           .map((step) => step.selector),
       );
       const uncovered = await evaluate(
-        `(()=>{const selectors=${JSON.stringify(clicks)};return [...document.querySelectorAll('button,[role="button"]')].filter(e=>window.__produckCheckVisible(e)&&!e.disabled&&/新增|新建|添加|编辑|保存|提交|下一步|查询|搜索|详情/.test(e.textContent)&&!/删除|支付|下载|导出/.test(e.textContent)&&!selectors.some(selector=>{try{return [...document.querySelectorAll(selector)].some(n=>n===e||e.contains(n))}catch{return false}})).map(e=>e.textContent.trim().slice(0,60))})()`,
+        `(()=>{const selectors=${JSON.stringify(clicks)};return [...document.querySelectorAll('button,[role="button"]')].filter(e=>window.__produckCheckVisible(e)&&!e.disabled&&/新增|新建|添加|编辑|保存|提交|下一步|查询|搜索|详情/.test(e.textContent)&&!/删除|支付|下载|导出/.test(e.textContent)&&!selectors.some(selector=>{try{return [...document.querySelectorAll(selector)].some(n=>n===e||e.contains(n)||(e.closest('table,[role="table"]')&&e.closest('table,[role="table"]')===n.closest('table,[role="table"]')&&e.tagName===n.tagName&&e.className===n.className&&e.getAttribute('type')===n.getAttribute('type')&&e.textContent.trim()===n.textContent.trim()))}catch{return false}})).map(e=>e.textContent.trim().slice(0,60))})()`,
       );
       if (uncovered.length)
         errors.add(

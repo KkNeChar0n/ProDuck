@@ -74,6 +74,15 @@ contextBridge.exposeInMainWorld(
       export: (id: string) => ipcRenderer.invoke("version-workflow:export", id),
     },
     sourceProject: {
+      prepareKnowledge: (id: string) =>
+        ipcRenderer.invoke("source-project:prepare-knowledge", id),
+      approveModule: (id: string, moduleId: string, input: unknown) =>
+        ipcRenderer.invoke(
+          "source-project:approve-module",
+          id,
+          moduleId,
+          input,
+        ),
       openReference: (id: string, url: string) =>
         ipcRenderer.invoke("source-project:open-reference", id, url),
       authorizeReference: (id: string, authorized: boolean) =>

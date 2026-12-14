@@ -128,7 +128,7 @@ async function wait(check, label = "condition") {
             understanding: "按已审核源码完成离线演示并保留前端校验",
             unresolved: [],
           })
-        : prompt.startsWith("根据以下只读源码")
+        : prompt.startsWith("PRODUCK_KNOWLEDGE_PAGE")
           ? "# 产品理解\n管理客户名单。客户模块支持列表、新建和保存；后端业务规则待确认。"
           : prompt.startsWith("对原型副本")
             ? JSON.stringify({
@@ -520,6 +520,7 @@ async function wait(check, label = "condition") {
     upgraded.snapshot.pages.every((p) => p.description && p.reviewHint),
     "existing projects get descriptions",
   );
+  await invoke("sourceProject.prepareKnowledge", id);
   let result = await invoke("sourceProject.understand", id);
   assert.equal(result.task.state, "waiting-input");
   assert.deepEqual(result.candidates, {});
@@ -555,7 +556,23 @@ async function wait(check, label = "condition") {
   const clarificationHistory = await invoke("clarifications.list", id);
   assert.equal(clarificationHistory[0].history.length, 2);
   assert.equal(clarificationHistory[0].status, "complete");
-  await invoke("sourceProject.approveMemory", id, result.memory);
+  while (result.knowledge.modules.some((m) => m.status !== "approved")) {
+    const module = result.knowledge.modules.find(
+      (m) => m.status !== "approved",
+    );
+    if (module.status === "pending") {
+      result = await invoke("sourceProject.understand", id);
+      assert.equal(result.task.state, "succeeded", result.task.message);
+      continue;
+    }
+    result = await invoke("sourceProject.approveModule", id, module.id, {
+      summary: module.summary,
+      pages: module.pageIds.map((pageId) => ({
+        pageId,
+        markdown: module.pages[pageId].markdown,
+      })),
+    });
+  }
   result = await invoke("sourceProject.generate", id, pageId);
   assert.equal(result.task.state, "succeeded", result.task.message);
   let version = result.candidates[pageId];
@@ -910,7 +927,13 @@ async function wait(check, label = "condition") {
     "navigation does not call model",
   );
   held = true;
-  const pending = invoke("sourceProject.understand", id);
+  const pending = invoke(
+    "workbench.generate",
+    id,
+    "",
+    "调整当前页面标题（取消测试）",
+    edited.id,
+  ).catch(() => null);
   await wait(
     async () =>
       (await invoke("sourceProject.state", id)).task.state === "running",
@@ -935,18 +958,16 @@ async function wait(check, label = "condition") {
   await wc.executeJavaScript(
     "document.querySelector('.source-task.is-running button').click()",
   );
-  result = await pending;
+  await pending;
+  result = await invoke("sourceProject.state", id);
   assert.equal(result.task.state, "cancelled");
   held = false;
   await wc.executeJavaScript(
     "Array.from(document.querySelectorAll('.source-steps button')).find(b=>b.textContent.includes('理解产品')).click()",
   );
   await wait(
-    () =>
-      wc.executeJavaScript(
-        "document.querySelector('.source-task')?.innerText.includes('已停止')",
-      ),
-    "stage specific cancelled status",
+    () => wc.executeJavaScript("!document.querySelector('.source-task')"),
+    "cancelled edit status is hidden in understanding stage",
   );
   assert.equal(
     await wc.executeJavaScript(
@@ -1508,6 +1529,11 @@ async function wait(check, label = "condition") {
         "document.body.classList.contains('notes-open')",
       ),
     "annotation sidebar",
+  );
+  await wait(
+    () =>
+      exportedFrame()?.executeJavaScript("!!document.querySelector('#add')"),
+    "annotation navigation finishes remounting the target page",
   );
   await exportedFrame().executeJavaScript(
     "document.querySelector('#add').click()",
