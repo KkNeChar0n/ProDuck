@@ -1,3 +1,4 @@
+import { DeleteScope } from "./DeleteScope";
 import { useEffect, useState } from "react";
 import type { ProductRelease } from "../../contracts/projects";
 import type { PrototypeVersion } from "../../contracts/workbench";
@@ -159,6 +160,7 @@ export function ReleaseSettings({
         </button>
       </div>
       {message && <p role="status">{message}</p>}
+      <DeleteScope kind="release" id={release.id} />
     </article>
   );
 }

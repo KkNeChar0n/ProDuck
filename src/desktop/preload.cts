@@ -313,6 +313,7 @@ contextBridge.exposeInMainWorld(
       },
     },
     releases: {
+      delete: (id: string) => ipcRenderer.invoke("releases:delete", id),
       create: (id: string, name: string) =>
         ipcRenderer.invoke("releases:create", id, name),
       select: (id: string, releaseId: string) =>
@@ -328,6 +329,7 @@ contextBridge.exposeInMainWorld(
         ),
     },
     projects: {
+      delete: (id: string) => ipcRenderer.invoke("projects:delete", id),
       sources: (id: string) => ipcRenderer.invoke("projects:sources", id),
       importSource: (id: string) =>
         ipcRenderer.invoke("projects:import-source", id),

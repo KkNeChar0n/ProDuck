@@ -12,6 +12,7 @@ import type { ProjectConnection } from "../contracts/projects.js";
 export function registerProjectIpc(
   repository: ProjectRepository,
   getWindow: () => BrowserWindow | null,
+  deleteAndRestart?: (kind: "project" | "release", id: string) => void,
 ) {
   const handle = (channel: string, fn: (...args: any[]) => unknown) =>
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
@@ -24,6 +25,33 @@ export function registerProjectIpc(
         throw new Error("Untrusted caller");
       return fn(...args);
     });
+  for (const kind of ["project", "release"] as const) {
+    handle(
+      `${kind === "project" ? "projects" : "releases"}:delete`,
+      async (id: string) => {
+        const target =
+          kind === "project" ? repository.get(id) : repository.release(id);
+        if (!deleteAndRestart) throw Error("删除服务不可用，请重新打开应用");
+        const result = await dialog.showMessageBox(getWindow()!, {
+          type: "warning",
+          title: kind === "project" ? "删除项目" : "删除版本",
+          message: `确定永久删除${kind === "project" ? "项目" : "版本"}「${target.name}」？`,
+          detail:
+            (kind === "project"
+              ? "将删除本项目全部版本、任务、原型、文档、记忆、工作空间及专属凭证。"
+              : "将删除该版本的任务、问询、聊天、原型及文档。保留项目配置、共享资料和其他版本。") +
+            "原始源码、手动导出的文件及飞书/云效线上内容不会删除。此操作无法撤销。请先关闭 Produck 的独立 Chrome；确认后应用会停止当前工作并重启完成清理。",
+          buttons: ["取消", "永久删除并重启"],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        });
+        if (result.response !== 1) return false;
+        deleteAndRestart(kind, id);
+        return true;
+      },
+    );
+  }
   handle("projects:sources", (id: string) =>
     listSources(repository.shared(id).workspace),
   );

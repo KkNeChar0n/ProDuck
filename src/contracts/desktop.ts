@@ -53,6 +53,7 @@ export interface DesktopBridge {
   versionWorkflow: import("./version-workflow.js").VersionWorkflowBridge;
   sourceProject: import("./source-project.js").SourceProjectBridge;
   releases: {
+    delete(id: string): Promise<boolean>;
     create(projectId: string, name: string): Promise<WorkspaceState>;
     select(projectId: string, releaseId: string): Promise<WorkspaceState>;
     update(
@@ -255,6 +256,7 @@ export interface DesktopBridge {
     onDelta(callback: (delta: ModelDelta) => void): () => void;
   };
   projects: {
+    delete(id: string): Promise<boolean>;
     sources(id: string): Promise<SourceDocument[]>;
     importSource(id: string): Promise<SourceDocument | null>;
     state(): Promise<WorkspaceState>;

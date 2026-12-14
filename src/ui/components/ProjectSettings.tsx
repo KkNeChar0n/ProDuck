@@ -1,3 +1,4 @@
+import { DeleteScope } from "./DeleteScope";
 import { useState } from "react";
 import type { Project } from "../../contracts/projects";
 import { desktop, errorText } from "../bridge";
@@ -41,6 +42,7 @@ export function ProjectSettings({ project }: { project: Project }) {
           {error}
         </p>
       )}
+      <DeleteScope kind="project" id={project.id} />
     </article>
   );
 }

@@ -1,5 +1,6 @@
 const { app, BrowserWindow, dialog, webContents } = require("electron");
 const {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   writeFileSync,
@@ -313,7 +314,12 @@ async function wait(check, label = "condition") {
   wc.on("console-message", (e) => {
     if (e.level === "error") console.error("renderer:", e.message);
   });
-  registerProjectIpc(projects, () => window);
+  const deletionRequests = [];
+  registerProjectIpc(
+    projects,
+    () => window,
+    (kind, id) => deletionRequests.push({ kind, id }),
+  );
   const stopModels = registerModelIpc(models, () => window, projects);
   // This suite retains the historical compiled-prototype workflow fixtures.
   // independent-prototype-smoke exercises the production default separately.
@@ -1610,9 +1616,103 @@ async function wait(check, label = "condition") {
     (await invoke("sourceProject.state", deleteId)).snapshot.pages.length,
     1,
   );
+  // Settings buttons must use native confirmation; cancellation cannot queue deletion.
+  await new Promise((resolve) => {
+    wc.once("did-finish-load", resolve);
+    wc.reload();
+  });
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "!!document.querySelector('[aria-label=\"版本设置\"]')",
+      ),
+    "release settings available",
+  );
+  await wc.executeJavaScript(
+    "document.querySelector('[aria-label=\"版本设置\"]').click()",
+  );
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "!!document.querySelector('.release-settings .delete-scope button')",
+      ),
+    "release delete button",
+  );
+  dialog.showMessageBox = async () => ({ response: 0 });
+  await wc.executeJavaScript(
+    "document.querySelector('.delete-scope button').click()",
+  );
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "!document.querySelector('.delete-scope button').disabled",
+      ),
+    "cancel deletion",
+  );
+  assert.equal(deletionRequests.length, 0);
+  dialog.showMessageBox = async (_win, options) => {
+    assert.equal(options.defaultId, 0);
+    assert(options.detail.includes("重启"));
+    return { response: 1 };
+  };
+  await wc.executeJavaScript(
+    "document.querySelector('.delete-scope button').click()",
+  );
+  await wait(
+    () => deletionRequests.length === 1,
+    "confirmed release deletion queued",
+  );
+  assert.deepEqual(deletionRequests[0], { kind: "release", id: deleteId });
+  await wc.executeJavaScript(
+    "document.querySelector('[aria-label=\"项目设置\"]').click()",
+  );
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        "document.querySelector('.delete-scope button')?.textContent === '删除项目'",
+      ),
+    "project delete button",
+  );
+  await wc.executeJavaScript(
+    "document.querySelector('.delete-scope button').click()",
+  );
+  await wait(
+    () => deletionRequests.length === 2,
+    "confirmed project deletion queued",
+  );
+  assert.deepEqual(deletionRequests[1], { kind: "project", id: project.id });
+  console.log(
+    "PASS settings deletion: actual buttons, cancel leaves data intact, native default cancel, confirmed scope queues restart",
+  );
   await wc.loadURL("about:blank");
   stopModels();
   await stop();
+  const { ProjectDeletion } = await import(
+    pathToFileURL(join(applicationRoot, "dist/projects/deletion.js")).href
+  );
+  const cleanup = new ProjectDeletion(
+    db,
+    projects,
+    {
+      get: async (k) => credentials.get(k),
+      set: async (k, v) => credentials.set(k, v),
+      delete: async (k) => credentials.delete(k),
+    },
+    root,
+  );
+  cleanup.request("release", deleteId);
+  await cleanup.resume();
+  assert(!projects.releases(project.id).some((r) => r.id === deleteId));
+  assert(existsSync(input));
+  assert(existsSync(project.workspace));
+  cleanup.request("project", project.id);
+  await cleanup.resume();
+  assert(!projects.list().some((p) => p.id === project.id));
+  assert(!existsSync(project.workspace));
+  assert(existsSync(input));
+  console.log(
+    "PASS deletion startup service: isolated release/project records and files removed; source survives",
+  );
   window.destroy();
   db.close();
   server.closeAllConnections();

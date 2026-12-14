@@ -1,7 +1,8 @@
+import { ProjectDeletion } from "../projects/deletion.js";
 import { PlatformService } from "../integrations/platform-service.js";
 import { registerPlatformIpc } from "./platforms-ipc.js";
 import { registerWorkbenchIpc } from "./workbench-ipc.js";
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, ipcMain, dialog } from "electron";
 import { fileURLToPath } from "node:url";
 import { join, dirname } from "node:path";
 import { openProjectDatabase } from "../projects/storage.js";
@@ -40,7 +41,7 @@ function createWindow() {
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     const database = openProjectDatabase(
       join(app.getPath("userData"), "projects.sqlite"),
     );
@@ -48,9 +49,35 @@ else
       database,
       join(app.getPath("userData"), "workspace-state.json"),
     );
-    registerProjectIpc(repository, () => window);
     const credentials = new MacKeychain(
       join(here, "../native/produck-keychain"),
+    );
+    const deletion = new ProjectDeletion(
+      database,
+      repository,
+      credentials,
+      app.getPath("userData"),
+    );
+    try {
+      await deletion.resume();
+    } catch (error) {
+      dialog.showErrorBox(
+        "删除尚未完成",
+        String(error instanceof Error ? error.message : error) +
+          "\n关闭问题后重新打开 Produck，将继续清理；尚未启动任何任务。",
+      );
+      database.close();
+      app.exit(1);
+      return;
+    }
+    registerProjectIpc(
+      repository,
+      () => window,
+      (kind, id) => {
+        deletion.request(kind, id);
+        app.relaunch();
+        app.quit();
+      },
     );
     const platforms = new PlatformService(database, credentials);
     registerPlatformIpc(platforms, () => window);
