@@ -171,8 +171,18 @@ app.on("window-all-closed", () => {});
       ],
     },
   ];
+  const { independentResult } = await load("source-project/independent.js");
+  const largePage = independentResult({
+    html: scenarioHtml.replace(
+      "<body>",
+      "<head><style>/*" + "x".repeat(95000) + "*/</style></head><body>",
+    ),
+    entities: [],
+    scenarios: scenarioPlan,
+  });
+  assert(largePage.independent.html.length > 95000);
   const scenariosPassed = await validatePrototype(
-    scenarioHtml,
+    largePage.independent.html,
     new AbortController().signal,
     [...scenarioPlan, { ...scenarioPlan[2], name: "独立状态再次新增" }],
   );

@@ -1,3 +1,4 @@
+import { recoverGeneration } from "./generation-recovery.js";
 import { repairIndependent } from "./independent-repair.js";
 import {
   knowledgeFramework,
@@ -940,7 +941,12 @@ export class SourceProjectService {
     const knowledge = retrieveKnowledge(state.knowledge, snapshot.id, page);
     return `当前页：${JSON.stringify(page)}\n${knowledge ? knowledge.text : "旧版整体理解参考（节选，未形成当前页审核条目）：" + (state.knowledge ? "暂无" : state.memory.slice(0, 3500))}\n视觉依据：${ref ? JSON.stringify({ url: ref.url, capturedAt: ref.capturedAt, text: ref.text.slice(0, 1800), layout: ref.layout.slice(0, 3000) }) : "没有浏览器视觉依据，不得声称已看过线上页面。"}\n源码展示参考（节选；仅辅助理解，不运行）：${knowledge?.entry.presentation ?? this.presentation(id, state, pageId)}`;
   }
-  async generate(id: string, pageId: string, redraw = false) {
+  async generate(
+    id: string,
+    pageId: string,
+    redraw = false,
+    recoveredText?: string,
+  ) {
     requirePhase(this.projects.context(id).workspace, ["understand"]);
     if (this.running.has(id)) throw new Error("当前已有任务在运行");
     return this.run(
@@ -1003,12 +1009,14 @@ export class SourceProjectService {
         }
         const baselineId = state.candidates[pageId];
         // Repeated generation always produces a separate candidate; approved history stays intact.
-        const text = await this.ask(
-          id,
-          state,
-          `PRODUCK_INDEPENDENT_PAGE\n${independentInstructions}\n${scenarioInstructions}\n${this.independentContext(id, state, pageId)}`,
-          signal,
-        );
+        const text =
+          recoveredText ??
+          (await this.ask(
+            id,
+            state,
+            `PRODUCK_INDEPENDENT_PAGE\n${independentInstructions}\n${scenarioInstructions}\n${this.independentContext(id, state, pageId)}`,
+            signal,
+          ));
         const result = independentResult(this.json(text));
         result.independent.evidenceAt = state.references?.[pageId]?.capturedAt;
         const revision: Revision = {
@@ -2087,7 +2095,42 @@ export class SourceProjectService {
         this.revision(id, candidate).selfValidation?.status === "failed"
       )
         return this.validate(id, candidate);
-      return this.generate(id, task.pageId!);
+      let recovered: string | undefined;
+      if (
+        task.state === "failed" &&
+        task.message.includes("每页不超过30000字符") &&
+        current.snapshot
+      ) {
+        try {
+          const log = JSON.parse(
+            readFileSync(
+              projectPath(
+                this.projects.context(id).workspace,
+                "agent/model-work.json",
+              ),
+              "utf8",
+            ),
+          );
+          const confirmations = JSON.parse(
+            readFileSync(
+              projectPath(
+                this.projects.context(id).workspace,
+                "clarifications/records.json",
+              ),
+              "utf8",
+            ),
+          );
+          recovered = recoverGeneration(log, confirmations, {
+            pageId: task.pageId!,
+            snapshotId: current.snapshot.id,
+            fingerprint: this.stateFingerprint(current),
+            startedAt: task.startedAt,
+          });
+        } catch {
+          /* Missing or incomplete logs require normal generation. */
+        }
+      }
+      return this.generate(id, task.pageId!, false, recovered);
     }
     if (task.action === "validate") {
       const candidate = task.pageId && current.candidates[task.pageId];

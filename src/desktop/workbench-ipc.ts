@@ -391,8 +391,21 @@ export function registerWorkbenchIpc(
             "页面或产品理解已变化，旧问题不能直接恢复；请取消旧问询并重新提交要求。",
           );
         if (op.action === "understand") return sourceProject.understand(id);
-        if (op.action === "generate")
+        if (op.action === "generate") {
+          if (
+            record.status === "failed" &&
+            current.task?.action === "generate" &&
+            current.task.pageId === op.pageId
+          ) {
+            const next = await sourceProject.retry(id);
+            if (next.task?.state === "succeeded")
+              clarifications.completeRetry(id, record.id);
+            else if (next.task?.state === "failed")
+              clarifications.fail(id, record.id, next.task.message);
+            return next;
+          }
           return sourceProject.generate(id, op.pageId!);
+        }
         if (op.action === "validate")
           return sourceProject.validate(id, op.baselineId!);
         return sourceProject.edit(
