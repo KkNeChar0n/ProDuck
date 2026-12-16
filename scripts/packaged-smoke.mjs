@@ -62,6 +62,7 @@ try {
     "reference-agent-smoke.cjs",
     "deletion-startup-smoke.cjs",
     "knowledge-smoke.cjs",
+    "foundation-smoke.cjs",
   ])
     cpSync(resolve("scripts", file), join(appRoot, "scripts", file));
   mkdirSync(join(work, "tests/fixtures"), { recursive: true });
@@ -95,6 +96,10 @@ try {
   run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
   run(join(bundle, "Contents/MacOS/Electron"), [], { cwd: work, env });
   pkg.main = "scripts/reference-agent-smoke.cjs";
+  writeFileSync(packagePath, JSON.stringify(pkg));
+  run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
+  run(join(bundle, "Contents/MacOS/Electron"), [], { cwd: work, env });
+  pkg.main = "scripts/foundation-smoke.cjs";
   writeFileSync(packagePath, JSON.stringify(pkg));
   run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
   run(join(bundle, "Contents/MacOS/Electron"), [], { cwd: work, env });

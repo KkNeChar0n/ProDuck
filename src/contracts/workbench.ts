@@ -113,6 +113,7 @@ export interface PrototypeApproval {
   failedChecks: PrototypeCheckKey[];
 }
 export interface PrototypeDetails {
+  foundation?: import("../source-project/page-foundation.js").FoundationOrigin;
   approval?: PrototypeApproval;
   selfValidation?: import("./prototype-validation.js").PrototypeValidation;
   bundle?: {

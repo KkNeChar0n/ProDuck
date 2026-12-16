@@ -52,13 +52,18 @@ app.on("window-all-closed", () => {});
     target = "new";
   const source = {
     state: () => structuredClone(state),
+    referenceFoundationAvailable: (_id, pageId) =>
+      !!state.references[pageId]?.foundation,
     configureReference: (_id, config) => {
       state.browserReference = config;
       return structuredClone(state);
     },
     attachReference: (_id, visual, pageId) => {
       captures++;
-      state.references[pageId] = { url: visual.sample.url };
+      state.references[pageId] = {
+        url: visual.sample.url,
+        foundation: visual.foundation,
+      };
       state.last = visual;
       return structuredClone(state);
     },

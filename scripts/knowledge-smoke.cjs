@@ -12,6 +12,11 @@ const { createServer } = require("node:http");
 const assert = require("node:assert/strict");
 const root = mkdtempSync(join(tmpdir(), "produck-module-ui-"));
 app.setPath("userData", join(root, "app"));
+app.on("window-all-closed", () => {});
+setTimeout(() => {
+  console.error("Knowledge UI smoke did not complete");
+  app.exit(1);
+}, 180000).unref();
 const appRoot = process.env.PRODUCK_TEST_APP_ROOT || resolve(".");
 const load = (p) =>
   import(pathToFileURL(join(appRoot, "dist", p + ".js")).href);
@@ -167,7 +172,8 @@ let server, debugWindow;
   for (const name of ["Customers", "CustomerCreate", "Reports"])
     writeFileSync(
       join(input, `src/views/${name}.vue`),
-      `<template><h1>${name}</h1></template>`,
+      // This smoke exercises the documented no-renderable-foundation fallback. Reuse has its own end-to-end fixture.
+      `<template><h1>${name}</h1></template><script setup>import 'unavailable-fixture-renderer'</script>`,
     );
   const service = new SourceProjectService(
     projects,

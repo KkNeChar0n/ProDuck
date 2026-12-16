@@ -762,6 +762,27 @@ export function Workbench({
           {selected && current && !details?.bundle && (
             <section className="page-review-card" aria-label="当前页面验收">
               <small>当前验收页面</small>
+              {details?.foundation && (
+                <small>
+                  {details.foundation.kind === "browser"
+                    ? "已复用浏览器页面外观"
+                    : details.foundation.kind === "source"
+                      ? "已复用源码页面外观"
+                      : "根据页面依据补画"}{" "}
+                  ·{" "}
+                  {details.foundation.nodes
+                    ? `${details.foundation.nodes} 个结构节点`
+                    : "未取得可复用底稿"}
+                </small>
+              )}
+              {!!details?.foundation?.notes.length && (
+                <details>
+                  <summary>页面底稿说明</summary>
+                  {details.foundation.notes.map((n, i) => (
+                    <p key={i}>{n}</p>
+                  ))}
+                </details>
+              )}
               <strong>
                 {currentPage?.title ?? details?.page?.title ?? "当前原型"}
               </strong>

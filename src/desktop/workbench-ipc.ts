@@ -1,3 +1,4 @@
+import { captureSourceFoundation } from "./source-foundation.js";
 import { promptImages } from "../contracts/prompt-images.js";
 import { ReferenceController } from "./reference-controller.js";
 import { ClarificationService } from "../clarification/service.js";
@@ -62,6 +63,7 @@ export function registerWorkbenchIpc(
     clarifications,
   );
   const referenceBrowser = new ReferenceController(sourceProject, models);
+  sourceProject.setFoundationRenderer(captureSourceFoundation);
   sourceProject.setReferencePreparation((id, pageId, options) =>
     referenceBrowser.prepare(id, pageId, options),
   );

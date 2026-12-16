@@ -1,4 +1,8 @@
 import {
+  capturePageFoundation,
+  type PageFoundation,
+} from "../source-project/page-foundation.js";
+import {
   canOpenReference,
   type ReferenceObservation,
 } from "../source-project/reference-agent.js";
@@ -328,7 +332,7 @@ export class DataBrowser {
     });
     return sample;
   }
-  async visual(signal: AbortSignal) {
+  async visual(signal: AbortSignal, includeFoundation = true) {
     const sample = await this.sample(signal);
     const client = this.client!;
     const result = await client.send("Runtime.evaluate", {
@@ -340,14 +344,67 @@ export class DataBrowser {
       captureBeyondViewport: false,
     });
     signal.throwIfAborted();
+    let foundation: PageFoundation | undefined;
+    if (includeFoundation) {
+      const assets: Record<string, string> = {};
+      // Read only resources already loaded by the browser; never fetch new URLs or credentials.
+      try {
+        const tree = await client.send("Page.getResourceTree", {});
+        const resources = tree.frameTree?.resources || [];
+        let bytes = 0;
+        const selected = resources
+          .filter((r: any) => ["Image", "Font"].includes(r.type))
+          .slice(0, 40);
+        const results = await Promise.allSettled(
+          selected.map((resource: any) =>
+            client.send("Page.getResourceContent", {
+              frameId: tree.frameTree.frame.id,
+              url: resource.url,
+            }),
+          ),
+        );
+        signal.throwIfAborted();
+        for (const [i, result] of results.entries()) {
+          if (result.status !== "fulfilled") continue;
+          const resource = selected[i],
+            data = result.value;
+          const mime =
+            resource.type === "Font" &&
+            resource.mimeType === "application/octet-stream"
+              ? "font/woff2"
+              : resource.mimeType;
+          if (
+            data.base64Encoded &&
+            /^(image\/(png|jpeg|webp|gif|svg\+xml)|font\/|application\/(font|x-font|vnd.ms-fontobject))/i.test(
+              mime,
+            ) &&
+            bytes + data.content.length < 4000000
+          ) {
+            assets[resource.url] = `data:${mime};base64,${data.content}`;
+            bytes += data.content.length;
+          }
+        }
+      } catch {
+        signal.throwIfAborted();
+      }
+      const captured = await client.send("Runtime.evaluate", {
+        returnByValue: true,
+        expression: `(${capturePageFoundation.toString()})(${JSON.stringify(assets)})`,
+      });
+      if (captured.exceptionDetails)
+        throw Error("页面底稿采集失败，请重试当前页面");
+      foundation = captured.result?.value;
+    }
+    signal.throwIfAborted();
     return {
       sample,
+      foundation,
       layout: String(result.result?.value || "[]"),
       screenshot: String(shot.data || ""),
     };
   }
   async observe(signal: AbortSignal): Promise<ReferenceObservation> {
-    const visual = await this.visual(signal);
+    const visual = await this.visual(signal, false);
     const result = await this.client!.send("Runtime.evaluate", {
       returnByValue: true,
       expression: `(()=>{const elements=Array.from(document.querySelectorAll('a[href],button,[role="button"],[role="menuitem"],.el-sub-menu__title,.ant-menu-submenu-title')).filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&!e.disabled}).slice(0,160);window.__produckReferenceControls=elements;return {loginRequired:Array.from(document.querySelectorAll('input[type="password"]')).some(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0}),controls:elements.map((e,id)=>({id,text:(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||'').trim().slice(0,160),kind:e.matches('a[href]')?'link':e.matches('[role="menuitem"],.el-sub-menu__title,.ant-menu-submenu-title')?'menu':'button',url:e.matches('a[href]')?e.href:undefined}))}})()`,

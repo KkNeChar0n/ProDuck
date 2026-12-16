@@ -129,7 +129,7 @@ export class ReferenceController {
     if (
       !state.browserReference?.authorized ||
       !page ||
-      state.references?.[pageId]
+      this.source.referenceFoundationAvailable(id, pageId)
     )
       return;
     if (this.active.has(id)) throw Error("当前版本正在浏览，请稍候");
@@ -181,7 +181,7 @@ export class ReferenceController {
         },
       });
       options.signal.throwIfAborted();
-      return visual;
+      return visual ? await browser.visual(options.signal) : undefined;
     } finally {
       options.signal.removeEventListener("abort", stop);
       await browser?.disconnect();

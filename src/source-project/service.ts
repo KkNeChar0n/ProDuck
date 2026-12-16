@@ -1,3 +1,5 @@
+import { generateFromFoundation } from "./foundation-generator.js";
+import type { PageFoundation } from "./page-foundation.js";
 import { editIndependentChunks } from "./independent-edit.js";
 import { promptImages, type PromptImage } from "../contracts/prompt-images.js";
 import { recoverGeneration } from "./generation-recovery.js";
@@ -85,6 +87,7 @@ const digest = (text: string) =>
 const offlineInteractionRules =
   "复用源码的布局和组件，原型要能走完用户操作。保留业务表单的必填、格式和状态校验；公共实名/登录前置条件在普通页默认已完成，使用虚构身份与可操作权限，独立拦截页才测试完整认证。不能只删弹窗而让按钮继续被前置条件拦住。普通读取、新增、编辑、删除和业务内重新查询使用同一份前端临时数据，正常页面跳转后仍可看到本次操作，只有整体刷新才重置；新增必须将用户输入加入列表，不能仅弹“模拟新增，不会产生数据”；云资源连接、DNS/CA 验证、短信、支付等关键外部动作，按需在对应表单或弹窗提供原型专用的“模拟验证通过”或结果选择。未勾选时显示该业务实际的校验错误和修正路径（如核对凭据、确认 TXT 生效），保留输入供重试；不要把“请勾选模拟通过”、接口异常、空占位页当作业务反馈。勾选后经原有校验进入实际下一步，用虚构数据填足列表、后续选择和结果反馈。控件只影响对应外部结果，不跳过前置校验。校验通过后触发状态变化；原型全程隔离外部网络，不使用真实凭据。";
 type PreparedReference = {
+  foundation?: PageFoundation;
   sample: BrowserSample;
   layout: string;
   screenshot: string;
@@ -121,6 +124,15 @@ export class SourceProjectService {
     prepare: NonNullable<SourceProjectService["referencePreparation"]>,
   ) {
     this.referencePreparation = prepare;
+  }
+  private foundationRenderer?: (
+    html: string,
+    signal: AbortSignal,
+  ) => Promise<PageFoundation>;
+  setFoundationRenderer(
+    renderer: NonNullable<SourceProjectService["foundationRenderer"]>,
+  ) {
+    this.foundationRenderer = renderer;
   }
   private running = new Map<string, AbortController>();
   private pending = new Set<Promise<State>>();
@@ -488,7 +500,9 @@ export class SourceProjectService {
         "本轮参考内容超过执行预算，尚未发送模型；已保留当前成果，请重试当前子任务",
       );
     if (this.clarifications && !technicalOnly) {
-      const directEdit = state.task?.action === "edit" && independentRequest;
+      const directEdit =
+        (state.task?.action === "edit" && independentRequest) ||
+        prompt.startsWith("PRODUCK_INDEPENDENT_REUSE_");
       state.task!.message = directEdit
         ? "正在定位需要修改的位置"
         : "正在确认需求与可实现范围";
@@ -916,6 +930,7 @@ export class SourceProjectService {
       visual.sample,
       visual.layout,
       visual.screenshot,
+      visual.foundation,
     );
     state.lastReferencePageId = page.id;
     state.references = {
@@ -945,6 +960,10 @@ export class SourceProjectService {
       source += `\n参考文件 ${file}\n${file.endsWith(".css") ? raw.slice(0, 2500) : sourcePresentation(raw)}`;
     }
     return source.slice(0, 10000);
+  }
+  referenceFoundationAvailable(id: string, pageId: string) {
+    return !!readVisualReference(this.projects.context(id).workspace, pageId)
+      ?.foundation;
   }
   private independentContext(id: string, state: State, pageId: string) {
     const snapshot = state.snapshot!,
@@ -1022,15 +1041,82 @@ export class SourceProjectService {
         }
         const baselineId = state.candidates[pageId];
         // Repeated generation always produces a separate candidate; approved history stays intact.
-        const text =
-          recoveredText ??
-          (await this.ask(
-            id,
-            state,
-            `PRODUCK_INDEPENDENT_PAGE\n${independentInstructions}\n${scenarioInstructions}\n${this.independentContext(id, state, pageId)}`,
-            signal,
-          ));
-        const result = independentResult(this.json(text));
+        let foundation = readVisualReference(
+          this.projects.context(id).workspace,
+          pageId,
+        )?.foundation;
+        let origin: import("./page-foundation.js").FoundationOrigin = {
+          kind: foundation ? "browser" : "generated",
+          nodes: foundation?.nodes || 0,
+          notes: foundation?.notes || [],
+        };
+        if (
+          !foundation &&
+          this.foundationRenderer &&
+          snapshot.files.length &&
+          !recoveredText
+        ) {
+          state.task!.message = "正在从源码离线提取页面外观，不连接真实后端";
+          this.save(id, state);
+          try {
+            const compiled = await compilePage(
+              snapshotDirectory(this.projects.context(id).workspace, snapshot),
+              snapshot,
+              page,
+              { responses: [] },
+            );
+            foundation = await this.foundationRenderer(compiled.html, signal);
+            origin = {
+              kind: "source",
+              nodes: foundation.nodes,
+              notes: foundation.notes,
+            };
+          } catch (error) {
+            signal.throwIfAborted();
+            origin.notes = [
+              "源码底稿不可用：" +
+                (error instanceof Error ? error.message : String(error)).slice(
+                  0,
+                  400,
+                ),
+            ];
+          }
+        }
+        if (!foundation && !origin.notes.length)
+          origin.notes = ["尚无可复用页面底稿，本页根据已有依据补画。"];
+        const result =
+          foundation && !recoveredText
+            ? await generateFromFoundation(
+                foundation,
+                origin,
+                this.independentContext(id, state, pageId),
+                async (prompt, technical) =>
+                  this.json(
+                    await this.ask(
+                      id,
+                      state,
+                      prompt,
+                      signal,
+                      technical ? "repair" : undefined,
+                    ),
+                  ),
+                (message) => {
+                  state.task!.message = message;
+                  this.save(id, state);
+                },
+              )
+            : independentResult(
+                this.json(
+                  recoveredText ??
+                    (await this.ask(
+                      id,
+                      state,
+                      `PRODUCK_INDEPENDENT_PAGE\n${independentInstructions}\n${scenarioInstructions}\n${this.independentContext(id, state, pageId)}\n本页无可用结构底稿，需要补画。原因：${origin.notes.join("；")}`,
+                      signal,
+                    )),
+                ),
+              );
+        result.independent.foundation = origin;
         result.independent.evidenceAt = state.references?.[pageId]?.capturedAt;
         const revision: Revision = {
           snapshot,
@@ -1057,8 +1143,10 @@ export class SourceProjectService {
           checked.html,
           baselineId,
           baselineId
-            ? "按独立原型方式重绘，原版本保留"
-            : "依据页面参考绘制独立原型",
+            ? "复用页面外观重新制作，原版本保留"
+            : origin.kind === "generated"
+              ? "依据页面参考补画独立原型"
+              : "复用原页面外观并接入前端演示交互",
         );
         this.requirePassed(checked.revision);
       },
@@ -1695,6 +1783,7 @@ export class SourceProjectService {
     const version = this.versions.create(id, html, [], baselineId ?? null, {
       request: prompt,
       selfValidation: revision.selfValidation,
+      foundation: revision.independent?.foundation,
       batch,
       state: previewState,
       sourceProject: {

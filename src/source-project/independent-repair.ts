@@ -6,14 +6,26 @@ import { mergeScenarioRepairs } from "./repair-contract.js";
 import { independentResult } from "./independent.js";
 export function repairChunks(html: string) {
   const boundaries = new Set([0, html.length]);
+  const spans: { start: number; end: number; kind: string }[] = [];
   for (const match of html.matchAll(
     /<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
   )) {
+    spans.push({
+      start: match.index!,
+      end: match.index! + match[0].length,
+      kind: match[1].toLowerCase(),
+    });
     boundaries.add(match.index!);
     boundaries.add(match.index! + match[0].length);
   }
   const points = [...boundaries].sort((a, b) => a - b);
-  const chunks: { id: number; start: number; end: number; text: string }[] = [];
+  const chunks: {
+    id: number;
+    start: number;
+    end: number;
+    text: string;
+    kind: string;
+  }[] = [];
   for (let i = 0; i < points.length - 1; i++)
     for (let start = points[i]; start < points[i + 1]; start += 9000) {
       const end = Math.min(start + 9000, points[i + 1]);
@@ -22,6 +34,8 @@ export function repairChunks(html: string) {
         start,
         end,
         text: html.slice(start, end),
+        kind:
+          spans.find((s) => start >= s.start && end <= s.end)?.kind || "markup",
       });
     }
   return chunks;
@@ -43,6 +57,7 @@ export function pageOutline(html: string) {
             "value",
             "placeholder",
             "data-produck-id",
+            "data-pf",
           ].includes(a.name),
         )
         .map((a: any) => `${a.name}=${JSON.stringify(a.value)}`)
@@ -108,21 +123,27 @@ export async function repairIndependent(
       ),
     };
   }
-  const chunks = repairChunks(html);
-  const inventory = chunks.map((c) => ({
-    id: c.id,
-    characters: c.text.length,
-    preview: c.text.slice(0, 180),
-    identifiers: [
-      ...new Set(
-        c.text.match(
-          /(?:function\s+\w+|(?:id|name)=["'][^"']+["']|\b\w+\s*\([^)]{0,50}\)\s*=>)/g,
-        ) || [],
-      ),
-    ].slice(0, 35),
-  }));
+  const chunks = repairChunks(html).filter(
+    (c) => !revision.independent?.foundation || c.kind !== "style",
+  );
+  const inventory = [...chunks]
+    .sort((a, b) => Number(b.kind === "script") - Number(a.kind === "script"))
+    .map((c) => ({
+      id: c.id,
+      characters: c.text.length,
+      preview: c.text.slice(0, 180),
+      identifiers: [
+        ...new Set(
+          c.text.match(
+            /(?:function\s+\w+|(?:id|name)=["'][^"']+["']|\b\w+\s*\([^)]{0,50}\)\s*=>)/g,
+          ) || [],
+        ),
+      ].slice(0, 35),
+    }));
+  while (inventory.length > 1 && JSON.stringify(inventory).length > 12000)
+    inventory.pop();
   const plan: any = await ask(
-    `PRODUCK_INDEPENDENT_REPAIR_PLAN\n定位当前原型错误需要修改的局部片段；只返回 {"chunks":[最多3个片段id]}。当前页已绘制，禁止整页重画，不索要接口或源码。\n失败：${JSON.stringify(errors)}\n页面控件依据：${outline}\n代码片段索引：${JSON.stringify(inventory).slice(0, 12000)}`,
+    `PRODUCK_INDEPENDENT_REPAIR_PLAN\n定位当前原型错误需要修改的局部片段；只返回 {"chunks":[最多3个片段id]}。当前页已绘制，禁止整页重画，不索要接口或源码。\n失败：${JSON.stringify(errors)}\n页面控件依据：${outline}\n代码片段索引：${JSON.stringify(inventory)}`,
   );
   if (
     !Array.isArray(plan.chunks) ||

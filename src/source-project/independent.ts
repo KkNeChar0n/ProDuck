@@ -1,3 +1,4 @@
+import type { FoundationOrigin } from "./page-foundation.js";
 import { syntax, walk } from "./source-syntax.js";
 import { parse } from "parse5";
 import { normalizePrototype } from "../prototypes/identity.js";
@@ -15,6 +16,7 @@ import {
 import { mergeScenarioRepairs } from "./repair-contract.js";
 export interface IndependentDocument {
   html: string;
+  foundation?: FoundationOrigin;
   evidenceAt?: string;
   previewRoute?: string;
 }
@@ -62,6 +64,7 @@ export function independentResult(
     scenarios?: PrototypeScenario[];
   },
   repair = false,
+  reused = false,
 ) {
   if (!value || typeof value.html !== "string" || !value.html.trim())
     throw new Error("模型未返回页面 HTML，尚未生成可自检的原型");
@@ -70,9 +73,12 @@ export function independentResult(
       "模型返回的 HTML 不完整（缺少结束标记），不是页面复杂度限制；请重试生成",
     );
   // Artifact size is unrelated to the model context budget. Local patches use bounded chunks.
-  if (Buffer.byteLength(value.html, "utf8") > 1024 * 1024)
+  if (
+    Buffer.byteLength(value.html, "utf8") >
+    (reused || previous?.independent?.foundation ? 8 : 1) * 1024 * 1024
+  )
     throw new Error(
-      "原型 HTML 文件超过 1 MiB，需清理异常重复内容或内嵌大资源；不是需求范围过大",
+      `原型 HTML 文件超过 ${reused || previous?.independent?.foundation ? 8 : 1} MiB，需清理异常重复内容或内嵌大资源；不是需求范围过大`,
     );
   if (
     /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|localStorage|sessionStorage)\b|document\s*\.\s*cookie|<script\b[^>]*\bsrc\s*=/i.test(
@@ -97,6 +103,7 @@ export function independentResult(
   return {
     independent: {
       html,
+      foundation: previous?.independent?.foundation,
       previewRoute: value.previewRoute,
     } as IndependentDocument,
     mocks: independentMocks(value.entities),

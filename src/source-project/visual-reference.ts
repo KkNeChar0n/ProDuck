@@ -1,3 +1,4 @@
+import type { PageFoundation } from "./page-foundation.js";
 import { existsSync, readFileSync } from "node:fs";
 import { atomicWrite, projectPath } from "../projects/storage.js";
 import type { BrowserSample } from "../desktop/data-browser.js";
@@ -9,6 +10,7 @@ export interface VisualReference {
   text: string;
   layout: string;
   screenshot: string;
+  foundation?: PageFoundation;
 }
 export function saveVisualReference(
   workspace: string,
@@ -16,6 +18,7 @@ export function saveVisualReference(
   sample: BrowserSample,
   layout: string,
   screenshot: string,
+  foundation?: PageFoundation,
 ): VisualReference {
   if (!/^[a-zA-Z0-9_-]{1,100}$/.test(pageId)) throw Error("页面标识无效");
   if (!/^[A-Za-z0-9+/=]+$/.test(screenshot) || screenshot.length > 16000000)
@@ -28,6 +31,7 @@ export function saveVisualReference(
     text: sample.text.slice(0, 14000),
     layout: layout.slice(0, 20000),
     screenshot,
+    foundation,
   };
   atomicWrite(
     projectPath(workspace, `source-project/references/${pageId}.json`),
