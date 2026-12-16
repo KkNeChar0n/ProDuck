@@ -117,6 +117,12 @@ let server, debugWindow;
           ],
         });
       }
+      // Reproduce the real provider: embedded edit instructions would win over the redundant preflight schema.
+      if (
+        p.startsWith("PRODUCK_CLARIFY_CHECK") &&
+        p.includes("PRODUCK_INDEPENDENT_EDIT")
+      )
+        text = JSON.stringify({ chunks: [7, 8] });
       res.writeHead(200, { "Content-Type": "text/event-stream" });
       res.end(
         "data: " +
@@ -374,6 +380,9 @@ let server, debugWindow;
   const talk = await js(`window.produck.talk.history(${JSON.stringify(id)})`);
   assert.equal(talk.messages[0].images.length, 1);
   await js("document.querySelector('[aria-label=\"关闭 Talk\"]').click()");
+  const editPreflights = imageRequests.filter((r) =>
+    r.prompt.startsWith("PRODUCK_CLARIFY_CHECK"),
+  ).length;
   const baseline = (await read()).candidates[state.snapshot.pages[0].id];
   await wait(
     () => js("!!document.querySelector('.element-editor')"),
@@ -435,7 +444,8 @@ let server, debugWindow;
   assert(
     imageRequests.some(
       (r) =>
-        r.prompt.startsWith("PRODUCK_CLARIFY_CHECK") && r.images.length === 3,
+        r.prompt.startsWith("PRODUCK_INDEPENDENT_EDIT_PLAN") &&
+        r.images.length === 3,
     ),
   );
   assert(
@@ -449,6 +459,21 @@ let server, debugWindow;
     "PASS actual submit: large page plus three images, immediate feedback, bounded edit changes selected markup, unrelated HTML preserved; Talk image persisted",
   );
   assert.equal(editPlans, 1, "double click must submit only once");
+  assert.equal(
+    imageRequests.filter((r) => r.prompt.startsWith("PRODUCK_CLARIFY_CHECK"))
+      .length,
+    editPreflights,
+    "edits must not perform a conflicting preflight",
+  );
+  const finishedEdits = await js(
+    `window.produck.clarifications.list(${JSON.stringify(id)})`,
+  );
+  assert(
+    finishedEdits.some(
+      (r) => r.operation.action === "edit" && r.status === "complete",
+    ),
+    "edit completion must close the matching operation",
+  );
   rejectEditPlan = true;
   await wait(
     () =>

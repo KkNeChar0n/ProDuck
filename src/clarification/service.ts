@@ -189,6 +189,16 @@ export class ClarificationService {
       this.pause(id, operation, value.clarification ?? value);
     return text;
   }
+  /** Source edits already have a user goal; execute it and ask only if the actual task is blocked. */
+  beginExecution(id: string, operation: ClarificationOperation) {
+    const r = this.record(id, operation);
+    if (r.status === "pending") throw new NeedsInputError();
+    if (this.checking.has(r.id)) throw new Error("正在检查该任务，请稍候");
+    r.status = "ready";
+    delete r.error;
+    this.save(r);
+    return `\n用户此前的回答（遵循最新回答）：${this.history(id, operation)}\n`;
+  }
   async ensure(
     id: string,
     operation: ClarificationOperation,

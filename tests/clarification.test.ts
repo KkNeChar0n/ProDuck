@@ -453,3 +453,65 @@ test("source preflight cannot stall drawing by repeatedly demanding implementati
   assert.equal(f.service.list(f.p.id)[0].status, "ready");
   assert.equal(f.service.list(f.p.id)[0].question, undefined);
 });
+
+test("direct source edit execution keeps answers and images without invoking a second output schema", async () => {
+  const f = fixture([]);
+  const operation = {
+    kind: "source" as const,
+    action: "edit" as const,
+    snapshotId: "s",
+    fingerprint: "f",
+    pageId: "p",
+    baselineId: "b",
+    prompt: "删除附图中的提示",
+  };
+  f.models.request = async () => {
+    throw Error("redundant preflight must not run");
+  };
+  const context = f.service.beginExecution(f.p.id, operation);
+  assert.match(context, /此前的回答/);
+  assert.equal(f.service.list(f.p.id)[0].status, "ready");
+  assert.equal(
+    f.service.inspect(f.p.id, operation, '{"chunks":[7,8]}'),
+    '{"chunks":[7,8]}',
+  );
+  assert.throws(
+    () =>
+      f.service.inspect(
+        f.p.id,
+        operation,
+        JSON.stringify({ clarification: { ...question, blocking: true } }),
+      ),
+    NeedsInputError,
+  );
+  assert.throws(
+    () => f.service.beginExecution(f.p.id, operation),
+    NeedsInputError,
+  );
+  const record = f.service.list(f.p.id)[0];
+  f.service.answer(f.p.id, record.id, record.question!.id, {
+    text: "只改当前页面",
+  });
+  assert.match(f.service.beginExecution(f.p.id, operation), /只改当前页面/);
+  f.service.finish(f.p.id, operation);
+  assert.equal(f.service.list(f.p.id)[0].status, "complete");
+});
+
+test("retrying a failed direct edit clears obsolete error and can finish its record", () => {
+  const f = fixture([]);
+  const operation = {
+    kind: "source" as const,
+    action: "edit" as const,
+    snapshotId: "s",
+    fingerprint: "f",
+    pageId: "p",
+    baselineId: "b",
+  };
+  f.service.beginExecution(f.p.id, operation);
+  f.service.failOperation(f.p.id, operation, "旧预检返回了chunks");
+  assert.equal(f.service.list(f.p.id)[0].status, "failed");
+  f.service.beginExecution(f.p.id, operation);
+  assert.equal(f.service.list(f.p.id)[0].error, undefined);
+  f.service.finish(f.p.id, operation);
+  assert.equal(f.service.list(f.p.id)[0].status, "complete");
+});

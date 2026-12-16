@@ -488,14 +488,14 @@ export class SourceProjectService {
         "本轮参考内容超过执行预算，尚未发送模型；已保留当前成果，请重试当前子任务",
       );
     if (this.clarifications && !technicalOnly) {
-      state.task!.message = "正在确认需求与可实现范围";
+      const directEdit = state.task?.action === "edit" && independentRequest;
+      state.task!.message = directEdit
+        ? "正在定位需要修改的位置"
+        : "正在确认需求与可实现范围";
       this.save(id, state);
-      const confirmed = await this.clarifications.ensure(
-        id,
-        operation,
-        prompt,
-        signal,
-      );
+      const confirmed = directEdit
+        ? this.clarifications.beginExecution(id, operation)
+        : await this.clarifications.ensure(id, operation, prompt, signal);
       prompt = independentRequest
         ? prompt + "\n" + confirmed + clarificationProtocol
         : prompt.slice(
@@ -521,7 +521,9 @@ export class SourceProjectService {
             : phase === "test-plan"
               ? "正在生成交互自检步骤"
               : "正在纠正自检步骤格式"
-          : "需求检查已完成，正在等待模型生成内容";
+          : state.task?.action === "edit"
+            ? "正在根据你的要求定位并修改原型"
+            : "需求检查已完成，正在等待模型生成内容";
         state.task!.characters = 0;
         this.save(id, state);
         const request = await this.models.request(
@@ -1861,6 +1863,7 @@ export class SourceProjectService {
       {
         state: "running",
         action: "edit",
+        pageId: this.revision(id, baselineId).pageId,
         baselineId,
         prompt,
         images,
