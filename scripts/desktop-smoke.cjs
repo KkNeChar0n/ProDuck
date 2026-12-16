@@ -230,12 +230,13 @@ async function wait(check, label = "condition") {
       ) {
         content = JSON.stringify({
           status: "needs_input",
+          blocking: true,
           question:
             clarificationRounds === 2
-              ? "本次理解哪些页面？"
-              : "需要保留哪些校验？",
-          reason: "fixture ambiguity",
-          options: ["当前导入页面", "仅客户页面"],
+              ? "两份交接资料描述的是不同产品，本次以哪份目标为准？"
+              : "两套核心流程互相冲突，本次采用哪一套？",
+          reason: "缺少关键目标，无法选择应制作的产品和核心流程",
+          options: ["以当前版本已确认规则为准", "先补充目标"],
         });
         clarificationRounds--;
       }
@@ -537,7 +538,7 @@ async function wait(check, label = "condition") {
   await wait(
     () =>
       wc.executeJavaScript(
-        "document.querySelector('.clarification-card')?.innerText.includes('需要保留哪些校验')",
+        "document.querySelector('.clarification-card')?.innerText.includes('两套核心流程互相冲突')",
       ),
     "follow-up question visible",
   );

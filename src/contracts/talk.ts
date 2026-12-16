@@ -3,6 +3,7 @@ export interface TalkMessage {
   role: "user" | "assistant";
   text: string;
   createdAt: string;
+  images?: import("./prompt-images.js").PromptImage[];
   status: "complete" | "streaming" | "failed" | "cancelled" | "interrupted";
   error?: string;
 }
@@ -11,6 +12,7 @@ export interface TalkState {
   messages: TalkMessage[];
 }
 export interface TalkContext {
+  images?: import("./prompt-images.js").PromptImage[];
   prototypeId?: string;
   stage?: string;
 }

@@ -43,6 +43,7 @@ export interface SourceProjectState {
     pageId?: string;
     baselineId?: string;
     prompt?: string;
+    images?: import("./prompt-images.js").PromptImage[];
     batch?: import("./workbench.js").ElementPromptBatch;
     previewState?: import("./workbench.js").PreviewState;
     retryBlocked?: string;

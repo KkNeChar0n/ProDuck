@@ -45,7 +45,11 @@ export function registerClarificationIpc(
       id: string,
       recordId: string,
       questionId: string,
-      answer: { optionId?: string; text?: string },
+      answer: {
+        optionId?: string;
+        text?: string;
+        images?: import("../contracts/prompt-images.js").PromptImage[];
+      },
     ) => {
       trusted(e);
       if (active.has(recordId)) throw new Error("正在恢复任务");

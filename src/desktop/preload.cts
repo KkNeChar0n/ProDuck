@@ -234,8 +234,12 @@ contextBridge.exposeInMainWorld(
       save: (id: string, input: unknown) =>
         ipcRenderer.invoke("models:save", id, input),
       test: (id: string) => ipcRenderer.invoke("models:test", id),
-      stream: (id: string, requestId: string, prompt: string) =>
-        ipcRenderer.invoke("models:stream", id, requestId, prompt),
+      stream: (
+        id: string,
+        requestId: string,
+        prompt: string,
+        images?: import("../contracts/prompt-images.js").PromptImage[],
+      ) => ipcRenderer.invoke("models:stream", id, requestId, prompt, images),
       cancel: (id: string) => ipcRenderer.invoke("models:cancel", id),
       onDelta: (callback: (data: unknown) => void) => {
         const listener = (_event: unknown, data: unknown) => callback(data);
@@ -280,6 +284,7 @@ contextBridge.exposeInMainWorld(
         baselineId?: string,
         elementId?: string,
         batch?: import("../contracts/workbench.js").ElementPromptBatch,
+        images?: import("../contracts/prompt-images.js").PromptImage[],
       ) =>
         ipcRenderer.invoke(
           "prototypes:generate",
@@ -289,6 +294,7 @@ contextBridge.exposeInMainWorld(
           baselineId,
           elementId,
           batch,
+          images,
         ),
       cancel: (id: string) => ipcRenderer.invoke("prototypes:cancel", id),
       details: (id: string, versionId: string) =>

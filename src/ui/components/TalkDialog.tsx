@@ -1,3 +1,5 @@
+import { ImageAttachments, pasteImages } from "./ImageAttachments";
+import type { PromptImage } from "../../contracts/prompt-images";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { TalkContext, TalkState } from "../../contracts/talk";
@@ -16,6 +18,7 @@ export function TalkDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<TalkState>();
+  const [images, setImages] = useState<PromptImage[]>([]);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
@@ -48,13 +51,14 @@ export function TalkDialog({
     bottom.current?.scrollIntoView({ block: "end" });
   }, [state]);
   async function send() {
-    if (!text.trim() || running || !state) return;
-    const value = text;
+    if ((!text.trim() && !images.length) || running || !state) return;
+    const value = text || "请结合附图讨论当前页面。";
     setSending(true);
     setText("");
     setError("");
     try {
-      await desktop().talk.send(id, value, context);
+      await desktop().talk.send(id, value, { ...context, images });
+      setImages([]);
     } catch (e) {
       setError(errorText(e));
       setText(value);
@@ -94,6 +98,15 @@ export function TalkDialog({
         )}
         {state?.messages.map((m) => (
           <article key={m.id} className={`talk-message ${m.role}`}>
+            <div className="prompt-images">
+              {m.images?.map((image, i) => (
+                <img
+                  key={i}
+                  src={`data:image/png;base64,${image.base64}`}
+                  alt={`消息附图 ${i + 1}`}
+                />
+              ))}
+            </div>
             <small>
               {m.role === "user" ? "我" : "Produck"} ·{" "}
               {new Date(m.createdAt).toLocaleTimeString([], {
@@ -133,6 +146,8 @@ export function TalkDialog({
           </p>
         )}
         <textarea
+          onPaste={(e) => void pasteImages(e, images, setImages, setError)}
+          disabled={running}
           autoFocus
           aria-label="Talk 消息"
           placeholder="输入想讨论的内容…"
@@ -150,6 +165,11 @@ export function TalkDialog({
               void send();
             }
           }}
+        />
+        <ImageAttachments
+          images={images}
+          onChange={setImages}
+          disabled={running}
         />
         <div>
           <small>
@@ -169,7 +189,10 @@ export function TalkDialog({
               停止回复
             </button>
           ) : (
-            <button className="primary" disabled={!state || !text.trim()}>
+            <button
+              className="primary"
+              disabled={!state || (!text.trim() && !images.length)}
+            >
               发送
             </button>
           )}

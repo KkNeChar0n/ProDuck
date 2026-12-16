@@ -2188,3 +2188,32 @@ button.talk-trigger {
   border: 1px solid #b8c4ac;
   box-shadow: 0 3px 10px #25352915;
 }
+
+.prompt-images {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+.prompt-images > div {
+  position: relative;
+}
+.prompt-images img {
+  width: 76px;
+  height: 60px;
+  object-fit: contain;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+}
+.prompt-images button {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  padding: 0 5px;
+}
+.task-diagnostics {
+  max-height: 180px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}

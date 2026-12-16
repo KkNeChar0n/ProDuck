@@ -98,6 +98,7 @@ export interface ElementPromptBatch {
   items: ElementPrompt[];
 }
 export interface PrototypeEdit {
+  images?: import("./prompt-images.js").PromptImage[];
   understanding?: { id: string; digest: string; draft?: boolean };
   batch?: ElementPromptBatch;
   elementId?: string;

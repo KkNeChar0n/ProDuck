@@ -193,6 +193,7 @@ export interface DesktopBridge {
       baselineId?: string,
       elementId?: string,
       batch?: import("./workbench.js").ElementPromptBatch,
+      images?: import("./prompt-images.js").PromptImage[],
     ): Promise<PrototypeVersion>;
     cancel(id: string): Promise<void>;
     runtimeIssue(id: string, versionId: string): Promise<string | null>;
@@ -251,7 +252,12 @@ export interface DesktopBridge {
     profile(projectId: string): Promise<ModelProfile | null>;
     save(projectId: string, input: ModelInput): Promise<ModelProfile>;
     test(projectId: string): Promise<void>;
-    stream(projectId: string, requestId: string, prompt: string): Promise<void>;
+    stream(
+      projectId: string,
+      requestId: string,
+      prompt: string,
+      images?: import("./prompt-images.js").PromptImage[],
+    ): Promise<void>;
     cancel(projectId: string): Promise<void>;
     onDelta(callback: (delta: ModelDelta) => void): () => void;
   };

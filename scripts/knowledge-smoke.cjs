@@ -24,6 +24,8 @@ async function wait(fn, label) {
 }
 let server;
 (async () => {
+  const imageRequests = [];
+  let pageReply;
   let knowledgeCalls = 0,
     generations = 0,
     repairAllowed = false;
@@ -31,7 +33,15 @@ let server;
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
-      const p = JSON.parse(body).messages[0].content;
+      const content = JSON.parse(body).messages[0].content;
+      const p = Array.isArray(content)
+        ? content.find((c) => c.type === "text").text
+        : content;
+      if (Array.isArray(content))
+        imageRequests.push({
+          prompt: p,
+          images: content.filter((c) => c.type === "image_url"),
+        });
       assert.equal(typeof p, "string");
       assert(p.length < 46000);
       let text = p.startsWith("PRODUCK_CLARIFY_CHECK")
@@ -63,6 +73,15 @@ let server;
               ],
             },
           ],
+        });
+        pageReply = JSON.parse(text);
+      } else if (p.startsWith("PRODUCK_INDEPENDENT_EDIT")) {
+        text = JSON.stringify({
+          ...pageReply,
+          html: pageReply.html.replace(
+            'textContent="旧值"',
+            'textContent="新值"',
+          ),
         });
       } else if (p.startsWith("PRODUCK_INDEPENDENT_REPAIR_PLAN")) {
         knowledgeCalls--;
@@ -275,6 +294,74 @@ let server;
   );
   console.log(
     "PASS failed task card: candidate fingerprint change resumes saved HTML, local patch passes real self-test, no second generation",
+  );
+  const pixel = await js(
+    "(()=>{const c=document.createElement('canvas');c.width=16;c.height=16;c.getContext('2d').fillRect(0,0,16,16);return c.toDataURL('image/png').split(',')[1]})()",
+  );
+  const paste = (selector) =>
+    js(
+      `(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw Error('input missing');const dt=new DataTransfer();dt.items.add(new File([Uint8Array.from(atob(${JSON.stringify(pixel)}),c=>c.charCodeAt(0))],'fixture.png',{type:'image/png'}));e.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));})()`,
+    );
+  await paste('textarea[aria-label="修改要求"]');
+  await wait(
+    () => js("!!document.querySelector('.agent-panel .prompt-images img')"),
+    "main composer clipboard thumbnail",
+  );
+  await js(
+    "document.querySelector('.agent-panel .prompt-images button').click()",
+  );
+  assert.equal(
+    await js(
+      "document.querySelectorAll('.agent-panel .prompt-images img').length",
+    ),
+    0,
+  );
+  await click("Talk");
+  await wait(
+    () => js("!!document.querySelector('.talk-dialog textarea')"),
+    "Talk opened",
+  );
+  await paste(".talk-dialog textarea");
+  await wait(
+    () => js("!!document.querySelector('.talk-compose .prompt-images img')"),
+    "Talk clipboard thumbnail",
+  );
+  await js("document.querySelector('.talk-compose').requestSubmit()");
+  await wait(
+    () =>
+      js(
+        "document.querySelectorAll('.talk-message.assistant').length > 0 && !document.querySelector('.talk-compose button')?.textContent.includes('停止回复')",
+      ),
+    "image-only talk reply",
+  );
+  assert(
+    imageRequests.some(
+      (r) => r.prompt.includes("Produck Talk") && r.images.length === 1,
+    ),
+  );
+  const talk = await js(`window.produck.talk.history(${JSON.stringify(id)})`);
+  assert.equal(talk.messages[0].images.length, 1);
+  await js("document.querySelector('[aria-label=\"关闭 Talk\"]').click()");
+  const baseline = (await read()).candidates[state.snapshot.pages[0].id];
+  const edited = await js(
+    `window.produck.workbench.generate(${JSON.stringify(id)},'', '按附图调整', ${JSON.stringify(baseline)}, undefined, undefined, ${JSON.stringify([{ mediaType: "image/png", base64: pixel }])})`,
+  );
+  assert(edited.id);
+  assert(
+    imageRequests.some(
+      (r) =>
+        r.prompt.startsWith("PRODUCK_CLARIFY_CHECK") && r.images.length === 1,
+    ),
+  );
+  assert(
+    imageRequests.some(
+      (r) =>
+        r.prompt.startsWith("PRODUCK_INDEPENDENT_EDIT") &&
+        r.images.length === 1,
+    ),
+  );
+  console.log(
+    "PASS clipboard images: composer preview/removal, image-only Talk persisted, image pixels reach preflight and prototype edit",
   );
   await wc.loadURL("about:blank");
   stopModels();

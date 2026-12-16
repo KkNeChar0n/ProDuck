@@ -1,0 +1,12 @@
+/** Keep diagnostics available without asking a product manager to interpret them. */
+export function taskFeedback(error: string) {
+  if (/自检未通过|自检不通过|失败候选|修复未应用|精确补丁/.test(error))
+    return "页面草稿已保留，部分操作还没通过自动检查。你可以先体验并提出修改意见，也可以让 agent 继续修复。";
+  if (/503|502|504|429|连接中断|fetch failed/i.test(error))
+    return "模型服务暂时没有响应，已保留当前进度。稍后点击继续即可。";
+  if (/HTML 不完整|未返回页面 HTML/.test(error))
+    return "这次模型没有返回完整页面，当前进度已保留，可以重试。";
+  if (error.length > 180 || /\{"|patches|scenarios|Error:/.test(error))
+    return "这次任务尚未完成，已有内容已保留。可以重试，具体原因收在下方详情中。";
+  return error || "回答已保存，可以继续完成原型。";
+}

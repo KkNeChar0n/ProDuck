@@ -8,6 +8,7 @@ export type ClarificationOperation =
       pageId?: string;
       baselineId?: string;
       prompt?: string;
+      images?: import("./prompt-images.js").PromptImage[];
       batch?: ElementPromptBatch;
       previewState?: PreviewState;
     }
@@ -34,7 +35,12 @@ export interface ClarificationRecord {
     | "failed"
     | "cancelled";
   question?: ClarificationQuestion;
-  history: { question: string; answer: string; at: string }[];
+  history: {
+    question: string;
+    answer: string;
+    images?: import("./prompt-images.js").PromptImage[];
+    at: string;
+  }[];
   historyStart?: number;
   understanding?: string;
   error?: string;
@@ -46,7 +52,11 @@ export interface ClarificationBridge {
     id: string,
     recordId: string,
     questionId: string,
-    answer: { optionId?: string; text?: string },
+    answer: {
+      optionId?: string;
+      text?: string;
+      images?: import("./prompt-images.js").PromptImage[];
+    },
   ): Promise<void>;
   retry(id: string, recordId: string): Promise<void>;
   cancel(id: string, recordId: string): Promise<void>;

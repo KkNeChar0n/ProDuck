@@ -102,3 +102,30 @@ test("runtime repair selects a script chunk and applies an exact local patch wit
     /有效片段/,
   );
 });
+
+test("patch formatting errors are corrected internally before giving up", async () => {
+  const rev = base();
+  const chunk = repairChunks(rev.independent!.html).find((c) =>
+    c.text.startsWith("<script"),
+  )!;
+  let patches = 0;
+  const repaired = await repairIndependent(
+    rev,
+    report(["编辑结果错误"]),
+    async (prompt) => {
+      if (prompt.startsWith("PRODUCK_INDEPENDENT_REPAIR_PLAN"))
+        return { chunks: [chunk.id] };
+      patches++;
+      if (patches === 1) return { patches: "wrong shape" };
+      assert.match(prompt, /上一回复未应用/);
+      return {
+        patches: [
+          { before: 'textContent="新值"', after: 'textContent="修复值"' },
+        ],
+      };
+    },
+  );
+  assert.equal(patches, 2);
+  assert.match(repaired.independent!.html, /修复值/);
+  assert.deepEqual(repaired.scenarios, rev.scenarios);
+});

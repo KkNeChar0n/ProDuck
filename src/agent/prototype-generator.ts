@@ -1,3 +1,4 @@
+import { promptImages } from "../contracts/prompt-images.js";
 import { UnderstandingRepository } from "../discovery/repository.js";
 import {
   normalizePrototype,
@@ -361,6 +362,7 @@ export class PrototypeGenerator {
         );
       }
       let lastUpdate = 0;
+      input.images = [...(input.images ?? []), ...promptImages(edit?.images)];
       for await (const chunk of streamModel(input)) {
         output += chunk;
         if (output.length > 1500000) throw new Error("原型输出超过大小限制");

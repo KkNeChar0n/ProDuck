@@ -125,3 +125,35 @@ test("Talk retains failures and interrupted partial replies, rejects duplicate a
     f.close();
   }
 });
+
+test("Talk retains image messages per version and sends pixels without tools", async () => {
+  const f = fixture();
+  try {
+    const images = [
+      {
+        mediaType: "image/png" as const,
+        base64:
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jk1sAAAAASUVORK5CYII=",
+      },
+    ];
+    const service = new TalkService(
+      f.projects,
+      f.models,
+      () => {},
+      async function* (input) {
+        assert.deepEqual(input.images, images);
+        assert(!input.prompt.includes(images[0].base64));
+        assert.equal(input.probeTool, false);
+        yield "图片讨论";
+      },
+    );
+    await service.send(f.a, "这张图怎么看", { images });
+    assert.deepEqual(
+      new TalkService(f.projects, f.models).history(f.a).messages[0].images,
+      images,
+    );
+    assert.equal(service.history(f.b).messages.length, 0);
+  } finally {
+    f.close();
+  }
+});

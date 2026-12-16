@@ -1,3 +1,6 @@
+import { ImageAttachments, pasteImages } from "./ImageAttachments";
+import type { PromptImage } from "../../contracts/prompt-images";
+import { taskFeedback } from "../../contracts/task-feedback";
 import { useEffect, useState } from "react";
 import type { ClarificationRecord } from "../../contracts/clarification";
 import { desktop, errorText } from "../bridge";
@@ -14,6 +17,7 @@ function Question({
     [text, setText] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [images, setImages] = useState<PromptImage[]>([]);
   const q = record.question;
   async function perform(fn: () => Promise<void>) {
     setBusy(true);
@@ -42,6 +46,7 @@ function Question({
               desktop().clarifications.answer(id, record.id, q.id, {
                 optionId: option || undefined,
                 text,
+                images,
               }),
             );
           }}
@@ -72,6 +77,7 @@ function Question({
               <span>输入我的想法</span>
             </label>
             <textarea
+              onPaste={(e) => void pasteImages(e, images, setImages, setError)}
               aria-label="我的真实想法"
               placeholder="可以补充规则、举例，或说明你想要的实际效果…"
               maxLength={4000}
@@ -79,13 +85,20 @@ function Question({
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
+            <ImageAttachments
+              images={images}
+              onChange={setImages}
+              disabled={busy}
+            />
           </fieldset>
-          <small>回答后会重新检查；仍有疑问会继续问，不会默认替你选择。</small>
+          <small>
+            可直接粘贴图片。小问题会自主处理，只有无法继续时才再问你。
+          </small>
           <div className="source-actions">
             <button
               type="submit"
               className="primary"
-              disabled={busy || (!option && !text.trim())}
+              disabled={busy || (!option && !text.trim() && !images.length)}
             >
               提交回答并重新检查
             </button>
@@ -104,7 +117,13 @@ function Question({
         </form>
       ) : (
         <>
-          <p>{record.error || "回答已保存，点击继续重新检查需求。"}</p>
+          <p>{taskFeedback(record.error || "")}</p>
+          {record.error && (
+            <details>
+              <summary>查看具体原因（可选）</summary>
+              <p className="task-diagnostics">{record.error}</p>
+            </details>
+          )}
           <div className="source-actions">
             <button
               disabled={busy}

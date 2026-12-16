@@ -1,3 +1,4 @@
+import { promptImages } from "../contracts/prompt-images.js";
 import { ReferenceController } from "./reference-controller.js";
 import { ClarificationService } from "../clarification/service.js";
 import { registerClarificationIpc } from "./clarification-ipc.js";
@@ -414,6 +415,7 @@ export function registerWorkbenchIpc(
           op.prompt!,
           op.batch,
           op.previewState,
+          op.images,
         );
       }
       if (op.kind === "document")
@@ -687,9 +689,13 @@ export function registerWorkbenchIpc(
       baselineId?: string,
       elementId?: string,
       batch?: import("../contracts/workbench.js").ElementPromptBatch,
+      images?: import("../contracts/prompt-images.js").PromptImage[],
     ) => {
       trusted(e, id);
-      let edit;
+      images = promptImages(images);
+      let edit = {
+        images,
+      } as import("../contracts/workbench.js").PrototypeEdit;
       if (
         baselineId &&
         previewProject === id &&
@@ -701,7 +707,7 @@ export function registerWorkbenchIpc(
           throw new Error("选中元素已变化，请重新选择");
         if (previewProject !== id || previewVersion !== baselineId)
           throw new Error("原型已切换，请重新提交");
-        edit = { state, elementId, batch };
+        edit = { state, elementId, batch, images };
       } else if (elementId || batch)
         throw new Error("请先打开要修改的原型版本");
       if (baselineId && versions.details(id, baselineId)?.sourceProject) {
@@ -711,6 +717,7 @@ export function registerWorkbenchIpc(
           change ?? "",
           batch,
           edit?.state,
+          images,
         );
         notify(e)({
           projectId: id,

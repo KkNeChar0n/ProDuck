@@ -60,8 +60,8 @@ export function pageOutline(html: string) {
   return rows.join("\n").slice(0, 10000);
 }
 export function patchChunk(text: string, patches: unknown) {
-  if (!Array.isArray(patches) || patches.length > 8)
-    throw Error("局部修复需返回最多8个精确补丁");
+  if (!Array.isArray(patches) || patches.length > 40)
+    throw Error("局部修复需返回最多40个精确补丁");
   for (const p of patches) {
     if (
       !p ||
@@ -142,12 +142,28 @@ export async function repairIndependent(
     const failing = scenarios
       .filter((s) => errors.some((e) => e.includes(s.name)))
       .slice(0, 2);
-    const value: any = await ask(
-      `PRODUCK_INDEPENDENT_REPAIR_PATCH\n仅修复已提供片段，返回 {"patches":[{"before":"片段内唯一精确原文","after":"替换内容"}],"scenarios":[可选新增或仅纠正选择器的用例]}。不返回完整HTML，不改变其他片段，不降低已有测试要求；缺少业务数据时使用既有Produck前端数据方法，不接入网络或身份认证。无须修改该片段则返回空patches。\n失败：${JSON.stringify(errors)}\n相关失败用例：${JSON.stringify(failing)}\n控件依据：${outline.slice(0, 7000)}\n当前片段 ${chunk.id}（其他片段不可修改）：\n${chunk.text}`,
-    );
-    changes.push({ ...chunk, text: patchChunk(chunk.text, value.patches) });
-    if (value.scenarios)
-      scenarios = mergeScenarioRepairs(scenarios, value.scenarios);
+    const prompt = `PRODUCK_INDEPENDENT_REPAIR_PATCH\n仅修复已提供片段，返回 {"patches":[{"before":"片段内唯一精确原文","after":"替换内容"}],"scenarios":[可选新增或仅纠正选择器的用例]}。不返回完整HTML，不改变其他片段，不降低已有测试要求；缺少业务数据时使用既有Produck前端数据方法，不接入网络或身份认证。patches必须是数组，最多40项；无须修改该片段则返回空patches。\n失败：${JSON.stringify(errors)}\n相关失败用例：${JSON.stringify(failing)}\n控件依据：${outline.slice(0, 7000)}\n当前片段 ${chunk.id}（其他片段不可修改）：\n${chunk.text}`;
+    let lastError = "";
+    for (let correction = 0; correction < 3; correction++) {
+      const value: any = await ask(
+        prompt +
+          (lastError
+            ? `\n上一回复未应用：${lastError}。请纠正格式或匹配原文，仍返回上述JSON，不询问用户。`
+            : ""),
+      );
+      try {
+        const patched = patchChunk(chunk.text, value?.patches);
+        const nextScenarios = value.scenarios
+          ? mergeScenarioRepairs(scenarios, value.scenarios)
+          : scenarios;
+        changes.push({ ...chunk, text: patched });
+        scenarios = nextScenarios;
+        break;
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : String(error);
+        if (correction === 2) throw error;
+      }
+    }
   }
   let next = html;
   for (const c of changes.sort((a, b) => b.start - a.start))

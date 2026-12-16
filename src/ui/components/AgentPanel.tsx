@@ -1,3 +1,6 @@
+import { taskFeedback } from "../../contracts/task-feedback";
+import { ImageAttachments, pasteImages } from "./ImageAttachments";
+import type { PromptImage } from "../../contracts/prompt-images";
 import { ClarificationPanel } from "./ClarificationPanel";
 import { TalkDialog } from "./TalkDialog";
 import { ModelWorkPanel } from "./ModelWorkPanel";
@@ -25,6 +28,7 @@ export function AgentPanel({
   workflowStep?: WorkbenchStep;
   onCollapse?: () => void;
 }) {
+  const [images, setImages] = useState<PromptImage[]>([]);
   const [talkOpen, setTalkOpen] = useState(false);
   const [hasWork, setHasWork] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]),
@@ -37,7 +41,8 @@ export function AgentPanel({
   useEffect(() => {
     setTargets([]);
     setPrompt("");
-  }, [prototypeContext?.versionId]);
+    setImages([]);
+  }, [project?.id, prototypeContext?.versionId]);
   useEffect(() => {
     if (!prototypeContext?.picks.length) return;
     setTargets((items) => {
@@ -56,7 +61,7 @@ export function AgentPanel({
     !!project &&
     (targets.length
       ? targets.every((item) => item.prompt.trim())
-      : !!prompt.trim());
+      : !!prompt.trim() || !!images.length);
   useEffect(() => {
     if (!project) return;
     return desktop().models.onDelta((delta) => {
@@ -81,7 +86,7 @@ export function AgentPanel({
     if (!project || !canSend || running) return;
     setError("");
     const requestId = crypto.randomUUID(),
-      text = prompt;
+      text = prompt || (images.length ? "请结合附图调整当前页面。" : "");
     const submittedTargets = targets;
     setMessages((items) => [
       ...items,
@@ -119,6 +124,7 @@ export function AgentPanel({
                 })),
               }
             : undefined,
+          images,
         );
         setMessages((items) =>
           items.map((m) =>
@@ -127,12 +133,13 @@ export function AgentPanel({
               : m,
           ),
         );
-      } else await desktop().models.stream(project.id, requestId, text);
+      } else await desktop().models.stream(project.id, requestId, text, images);
       setPrompt("");
       setTargets([]);
+      setImages([]);
     } catch (error) {
       const waiting = errorText(error).includes("等待你回答澄清问题");
-      setError(waiting ? "" : errorText(error));
+      setError(waiting ? "" : taskFeedback(errorText(error)));
       setMessages((items) =>
         items.map((m) =>
           m.id === requestId && !m.text
@@ -311,6 +318,7 @@ export function AgentPanel({
             }}
           >
             <textarea
+              onPaste={(e) => void pasteImages(e, images, setImages, setError)}
               aria-label="修改要求"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
@@ -325,6 +333,12 @@ export function AgentPanel({
               rows={targets.length ? 2 : 4}
               maxLength={3000}
             />
+            <ImageAttachments
+              images={images}
+              onChange={setImages}
+              disabled={running}
+            />
+            <small>可直接粘贴图片，最多 4 张。</small>
             <div className="composer-actions">
               <small>
                 {prototypeContext

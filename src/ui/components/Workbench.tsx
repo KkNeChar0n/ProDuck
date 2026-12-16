@@ -1,3 +1,4 @@
+import { taskFeedback } from "../../contracts/task-feedback";
 import { ModuleUnderstanding } from "./ModuleUnderstanding";
 import { ReferencePanel } from "./ReferencePanel";
 import { reviewSections } from "../../contracts/page-groups";
@@ -431,7 +432,10 @@ export function Workbench({
                 ? runtimeIssue
                   ? "生成完成，但页面运行失败，请先处理上方错误。"
                   : "请确认页面可正常操作后再通过审核。"
-                : state.task.retryBlocked || state.task.message}
+                : state.task.retryBlocked ||
+                  (state.task.state === "failed"
+                    ? taskFeedback(state.task.message)
+                    : state.task.message)}
             </p>
             {running && (
               <small>
@@ -721,7 +725,7 @@ export function Workbench({
                       : "此页面尚未完成自动自检"}
               </strong>
               {details.selfValidation && (
-                <details open={details.selfValidation.status === "failed"}>
+                <details>
                   <summary>
                     查看检查步骤 · 自动修复 {details.selfValidation.repairs} 轮
                   </summary>

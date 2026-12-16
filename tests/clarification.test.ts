@@ -370,3 +370,86 @@ test("missing business rules in source remain a legitimate product question", as
   );
   assert.equal(f.service.list(f.p.id)[0].status, "pending");
 });
+
+test("minor source decisions proceed as reviewable assumptions, only explicit blockers pause", async () => {
+  const operation = {
+    kind: "source" as const,
+    action: "generate" as const,
+    snapshotId: "s",
+    fingerprint: "f",
+    pageId: "p",
+  };
+  const minor = fixture([
+    { ...question, blocking: false, question: "新增后返回列表还是留在详情？" },
+  ]);
+  const result = await minor.service.ensure(
+    minor.p.id,
+    operation,
+    "制作用户列表",
+    new AbortController().signal,
+  );
+  assert.match(result, /合理默认/);
+  assert.equal(minor.service.list(minor.p.id)[0].status, "ready");
+  assert.equal(minor.service.list(minor.p.id)[0].question, undefined);
+  const blocked = fixture([
+    { ...question, blocking: true, question: "本次要制作哪一个产品？" },
+  ]);
+  await assert.rejects(
+    blocked.service.ensure(
+      blocked.p.id,
+      operation,
+      "无法确认目标",
+      new AbortController().signal,
+    ),
+    NeedsInputError,
+  );
+  assert.equal(blocked.service.list(blocked.p.id)[0].status, "pending");
+});
+
+test("answer images persist and reach preflight without base64 filling text history", async () => {
+  const f = fixture([question, ready]);
+  await assert.rejects(
+    f.service.ensure(f.p.id, op, "目标", new AbortController().signal),
+    NeedsInputError,
+  );
+  const record = f.service.list(f.p.id)[0];
+  const images = [
+    {
+      mediaType: "image/png" as const,
+      base64:
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jk1sAAAAASUVORK5CYII=",
+    },
+  ];
+  f.service.answer(f.p.id, record.id, record.question!.id, { images });
+  assert.deepEqual(f.service.images(f.p.id, op), images);
+  assert(!f.service.history(f.p.id, op).includes(images[0].base64));
+  const request: any = {};
+  f.models.request = async () => request;
+  await f.service.ensure(f.p.id, op, "结合附图", new AbortController().signal);
+  assert.deepEqual(request.images, images);
+});
+
+test("source preflight cannot stall drawing by repeatedly demanding implementation details", async () => {
+  const bad = {
+    status: "needs_input",
+    question: "请提供接口地址和源码",
+    options: ["提供源码"],
+  };
+  const f = fixture([bad, bad, bad]);
+  const operation = {
+    kind: "source" as const,
+    action: "generate" as const,
+    snapshotId: "s",
+    fingerprint: "f",
+    pageId: "p",
+  };
+  const result = await f.service.ensure(
+    f.p.id,
+    operation,
+    "新增后列表显示填写的数据",
+    new AbortController().signal,
+  );
+  assert.match(result, /继续制作/);
+  assert.equal(f.service.list(f.p.id)[0].status, "ready");
+  assert.equal(f.service.list(f.p.id)[0].question, undefined);
+});
