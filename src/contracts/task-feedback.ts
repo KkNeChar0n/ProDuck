@@ -2,6 +2,8 @@
 export function taskFeedback(error: string) {
   if (/自检未通过|自检不通过|失败候选|修复未应用|精确补丁/.test(error))
     return "页面草稿已保留，部分操作还没通过自动检查。你可以先体验并提出修改意见，也可以让 agent 继续修复。";
+  if (/执行预算|上下文/.test(error))
+    return "这次修改的参考内容过长，尚未发送给模型。原型、描述和图片已保留，可重试当前修改。";
   if (/503|502|504|429|连接中断|fetch failed/i.test(error))
     return "模型服务暂时没有响应，已保留当前进度。稍后点击继续即可。";
   if (/HTML 不完整|未返回页面 HTML/.test(error))

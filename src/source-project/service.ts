@@ -1,3 +1,4 @@
+import { editIndependentChunks } from "./independent-edit.js";
 import { promptImages, type PromptImage } from "../contracts/prompt-images.js";
 import { recoverGeneration } from "./generation-recovery.js";
 import { repairIndependent } from "./independent-repair.js";
@@ -405,7 +406,8 @@ export class SourceProjectService {
   ) {
     const technicalOnly = phase !== "product";
     const operation = this.operation(state);
-    const focusedRepair = prompt.startsWith("PRODUCK_INDEPENDENT_REPAIR");
+    const focusedRepair =
+      /^PRODUCK_INDEPENDENT_(?:REPAIR|EDIT_PLAN|EDIT_PATCH)/.test(prompt);
     const independentRequest =
       prompt.startsWith("PRODUCK_INDEPENDENT_") ||
       prompt.startsWith("PRODUCK_KNOWLEDGE_");
@@ -1888,16 +1890,31 @@ export class SourceProjectService {
           for (const item of batch?.items ?? [])
             if (!revision.elements[item.elementId])
               throw Error("选中元素已失效，请重新选择");
-          const text = await this.ask(
-            id,
-            state,
-            `PRODUCK_INDEPENDENT_EDIT\n${independentInstructions}\n${scenarioInstructions}\n修改要求：${prompt}\n元素与要求绑定：${JSON.stringify(batch?.items ?? [])}\n已有测试（保留未受需求影响的部分）：${JSON.stringify(revision.scenarios)}\n当前实体：${JSON.stringify(revision.mocks.demo?.entities)}\n当前完整独立原型：${revision.independent.html}`,
-            signal,
-          );
-          const next = {
-            ...revision,
-            ...independentResult(this.json(text), revision),
-          };
+          const editInput = `PRODUCK_INDEPENDENT_EDIT\n${independentInstructions}\n${scenarioInstructions}\n修改要求：${prompt}\n元素与要求绑定：${JSON.stringify(batch?.items ?? [])}\n已有测试（保留未受需求影响的部分）：${JSON.stringify(revision.scenarios)}\n当前实体：${JSON.stringify(revision.mocks.demo?.entities)}\n当前完整独立原型：${revision.independent.html}`;
+          let next: Revision;
+          if (editInput.length > 24000) {
+            next = await editIndependentChunks(
+              revision,
+              prompt,
+              batch,
+              async (input, execution) =>
+                this.json(
+                  await this.ask(
+                    id,
+                    state,
+                    input,
+                    signal,
+                    execution ? "repair" : "product",
+                  ),
+                ),
+            );
+          } else {
+            const text = await this.ask(id, state, editInput, signal);
+            next = {
+              ...revision,
+              ...independentResult(this.json(text), revision),
+            };
+          }
           const checked = await this.checkedIndependent(
             id,
             state,

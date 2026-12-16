@@ -22,10 +22,12 @@ async function wait(fn, label) {
   }
   throw Error("Timeout: " + label);
 }
-let server;
+let server, debugWindow;
 (async () => {
   const imageRequests = [];
   let pageReply;
+  let editPlans = 0,
+    rejectEditPlan = false;
   let knowledgeCalls = 0,
     generations = 0,
     repairAllowed = false;
@@ -56,7 +58,10 @@ let server;
         knowledgeCalls--;
         generations++;
         text = JSON.stringify({
-          html: '<html><body><h1>列表</h1><button id="edit">编辑</button><p id="result">旧值</p><script>document.getElementById("edit").onclick=()=>document.getElementById("result").textContent="旧值";</script></body></html>',
+          html:
+            "<html><head><style>/*" +
+            "padding".repeat(7500) +
+            '*/</style></head><body><aside id="obsolete">多余提示</aside><h1>列表</h1><button id="edit">编辑</button><p id="result">旧值</p><script>document.getElementById("edit").onclick=()=>document.getElementById("result").textContent="旧值";</script></body></html>',
           entities: [],
           scenarios: [
             {
@@ -75,7 +80,7 @@ let server;
           ],
         });
         pageReply = JSON.parse(text);
-      } else if (p.startsWith("PRODUCK_INDEPENDENT_EDIT")) {
+      } else if (p.startsWith("PRODUCK_INDEPENDENT_EDIT\n")) {
         text = JSON.stringify({
           ...pageReply,
           html: pageReply.html.replace(
@@ -83,9 +88,27 @@ let server;
             'textContent="新值"',
           ),
         });
+      } else if (p.startsWith("PRODUCK_INDEPENDENT_EDIT_PLAN")) {
+        editPlans++;
+        const index = JSON.parse(p.match(/片段索引：([^\n]+)/)[1]);
+        text = JSON.stringify({
+          chunks: rejectEditPlan
+            ? []
+            : [index.find((c) => c.ids.includes("obsolete")).id],
+        });
+      } else if (p.startsWith("PRODUCK_INDEPENDENT_EDIT_PATCH")) {
+        const before = p.match(
+          /<aside[^>]*id="obsolete"[^>]*>多余提示<\/aside>/,
+        )[0];
+        text = JSON.stringify({ patches: [{ before, after: "" }] });
       } else if (p.startsWith("PRODUCK_INDEPENDENT_REPAIR_PLAN")) {
         knowledgeCalls--;
-        text = JSON.stringify({ chunks: repairAllowed ? [1] : [] });
+        const index = JSON.parse(p.match(/代码片段索引：([^\n]+)/)[1]);
+        text = JSON.stringify({
+          chunks: repairAllowed
+            ? [index.find((c) => c.preview.startsWith("<script")).id]
+            : [],
+        });
       } else if (p.startsWith("PRODUCK_INDEPENDENT_REPAIR_PATCH")) {
         knowledgeCalls--;
         text = JSON.stringify({
@@ -166,6 +189,7 @@ let server;
       },
     }),
     wc = win.webContents;
+  debugWindow = win;
   registerProjectIpc(projects, () => win);
   const stopModels = registerModelIpc(models, () => win, projects),
     stop = registerWorkbenchIpc(db, projects, models, () => win);
@@ -295,6 +319,14 @@ let server;
   console.log(
     "PASS failed task card: candidate fingerprint change resumes saved HTML, local patch passes real self-test, no second generation",
   );
+  const readyVersion = (await read()).candidates[state.snapshot.pages[0].id];
+  await wait(
+    () =>
+      js(
+        `document.querySelector('.agent-panel')?.dataset.prototypeVersion === ${JSON.stringify(readyVersion)}`,
+      ),
+    "latest edited prototype loaded",
+  );
   const pixel = await js(
     "(()=>{const c=document.createElement('canvas');c.width=16;c.height=16;c.getContext('2d').fillRect(0,0,16,16);return c.toDataURL('image/png').split(',')[1]})()",
   );
@@ -343,25 +375,124 @@ let server;
   assert.equal(talk.messages[0].images.length, 1);
   await js("document.querySelector('[aria-label=\"关闭 Talk\"]').click()");
   const baseline = (await read()).candidates[state.snapshot.pages[0].id];
-  const edited = await js(
-    `window.produck.workbench.generate(${JSON.stringify(id)},'', '按附图调整', ${JSON.stringify(baseline)}, undefined, undefined, ${JSON.stringify([{ mediaType: "image/png", base64: pixel }])})`,
+  await wait(
+    () => js("!!document.querySelector('.element-editor')"),
+    "prototype ready for edit",
   );
-  assert(edited.id);
+  await paste('textarea[aria-label="修改要求"]');
+  await wait(
+    () =>
+      js(
+        "document.querySelectorAll('.agent-panel .prompt-images img').length === 1",
+      ),
+    "first reference",
+  );
+  await paste('textarea[aria-label="修改要求"]');
+  await wait(
+    () =>
+      js(
+        "document.querySelectorAll('.agent-panel .prompt-images img').length === 2",
+      ),
+    "second reference",
+  );
+  await paste('textarea[aria-label="修改要求"]');
+  await wait(
+    () =>
+      js(
+        "document.querySelectorAll('.agent-panel .prompt-images img').length === 3",
+      ),
+    "third reference",
+  );
+  await js(
+    `(()=>{const e=document.querySelector('textarea[aria-label="修改要求"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,'没有这个多余提示，请删除');e.dispatchEvent(new Event('input',{bubbles:true}));})()`,
+  );
+  await js(
+    "(()=>{const b=document.querySelector('[aria-label=\"发送修改要求\"]');b.click();b.click()})()",
+  );
+  await wait(
+    () =>
+      js(
+        "document.querySelector('.composer-feedback')?.textContent.includes('已提交')",
+      ),
+    "visible submission feedback",
+  );
+  await wait(async () => {
+    const s = await read();
+    return s.task.action === "edit" && s.task.state === "succeeded";
+  }, "large page edit after real submit");
+  await wait(
+    () =>
+      js(
+        "document.querySelector('.composer-feedback')?.textContent.includes('修改已保存')",
+      ),
+    "visible saved feedback",
+  );
+  const editedId = (await read()).candidates[state.snapshot.pages[0].id];
+  assert.notEqual(editedId, baseline);
+  const updated = service.revision(id, editedId);
+  assert(!updated.independent.html.includes('id="obsolete"'));
+  assert(updated.independent.html.includes("padding".repeat(7500)));
   assert(
     imageRequests.some(
       (r) =>
-        r.prompt.startsWith("PRODUCK_CLARIFY_CHECK") && r.images.length === 1,
+        r.prompt.startsWith("PRODUCK_CLARIFY_CHECK") && r.images.length === 3,
     ),
   );
   assert(
     imageRequests.some(
       (r) =>
-        r.prompt.startsWith("PRODUCK_INDEPENDENT_EDIT") &&
-        r.images.length === 1,
+        r.prompt.startsWith("PRODUCK_INDEPENDENT_EDIT_PATCH") &&
+        r.images.length === 3,
     ),
   );
   console.log(
-    "PASS clipboard images: composer preview/removal, image-only Talk persisted, image pixels reach preflight and prototype edit",
+    "PASS actual submit: large page plus three images, immediate feedback, bounded edit changes selected markup, unrelated HTML preserved; Talk image persisted",
+  );
+  assert.equal(editPlans, 1, "double click must submit only once");
+  rejectEditPlan = true;
+  await wait(
+    () =>
+      js(
+        "!document.querySelector('textarea[aria-label=\"修改要求\"]').disabled",
+      ),
+    "composer available",
+  );
+  await paste('textarea[aria-label="修改要求"]');
+  await wait(
+    () =>
+      js(
+        "document.querySelectorAll('.agent-panel .prompt-images img').length === 1",
+      ),
+    "failure reference retained",
+  );
+  await js(
+    `(()=>{const e=document.querySelector('textarea[aria-label="修改要求"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,'再次调整');e.dispatchEvent(new Event('input',{bubbles:true}));})()`,
+  );
+  await js(
+    "(()=>{const b=document.querySelector('[aria-label=\"发送修改要求\"]');b.click();b.click()})()",
+  );
+  await wait(
+    () =>
+      js(
+        "document.querySelector('.composer .error')?.textContent.includes('保留')",
+      ),
+    "failure visible beside composer",
+  );
+  assert.equal(
+    await js(
+      "document.querySelector('textarea[aria-label=\"修改要求\"]').value",
+    ),
+    "再次调整",
+  );
+  assert.equal(
+    await js(
+      "document.querySelectorAll('.agent-panel .prompt-images img').length",
+    ),
+    1,
+  );
+  assert.equal((await read()).candidates[state.snapshot.pages[0].id], editedId);
+  console.log(
+    "PASS submit failure: local error feedback, prompt and image retained, no replacement of prior candidate",
   );
   await wc.loadURL("about:blank");
   stopModels();
@@ -371,8 +502,14 @@ let server;
   server.closeAllConnections();
   server.close();
   app.exit(0);
-})().catch((e) => {
+})().catch(async (e) => {
   console.error(e);
+  if (debugWindow)
+    console.error(
+      await debugWindow.webContents.executeJavaScript(
+        "JSON.stringify({composer:document.querySelector('.composer')?.innerText,images:document.querySelectorAll('.agent-panel .prompt-images img').length})",
+      ),
+    );
   server?.close();
   app.exit(1);
 });

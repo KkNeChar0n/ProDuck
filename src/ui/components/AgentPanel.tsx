@@ -6,7 +6,7 @@ import { TalkDialog } from "./TalkDialog";
 import { ModelWorkPanel } from "./ModelWorkPanel";
 import type { ElementSelection } from "../../contracts/workbench";
 import type { PrototypeContext, WorkbenchStep } from "./Workbench";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { desktop, errorText } from "../bridge";
 import type { Project } from "../../contracts/projects";
 interface Message {
@@ -28,6 +28,9 @@ export function AgentPanel({
   workflowStep?: WorkbenchStep;
   onCollapse?: () => void;
 }) {
+  const sending = useRef(false);
+  const draftVersion = useRef<string | undefined>(undefined);
+  const [feedback, setFeedback] = useState("");
   const [images, setImages] = useState<PromptImage[]>([]);
   const [talkOpen, setTalkOpen] = useState(false);
   const [hasWork, setHasWork] = useState(false);
@@ -42,7 +45,24 @@ export function AgentPanel({
     setTargets([]);
     setPrompt("");
     setImages([]);
-  }, [project?.id, prototypeContext?.versionId]);
+    setFeedback("");
+    setError("");
+    draftVersion.current = undefined;
+  }, [project?.id]);
+  useEffect(() => {
+    const version = prototypeContext?.versionId;
+    if (!version) return;
+    if (
+      draftVersion.current &&
+      draftVersion.current !== version &&
+      !sending.current
+    ) {
+      setTargets([]);
+      setPrompt("");
+      setImages([]);
+    }
+    draftVersion.current = version;
+  }, [prototypeContext?.versionId]);
   useEffect(() => {
     if (!prototypeContext?.picks.length) return;
     setTargets((items) => {
@@ -59,6 +79,7 @@ export function AgentPanel({
   }, [prototypeContext?.picks]);
   const canSend =
     !!project &&
+    (!["draw", "iterate"].includes(workflowStep || "") || !!prototypeContext) &&
     (targets.length
       ? targets.every((item) => item.prompt.trim())
       : !!prompt.trim() || !!images.length);
@@ -83,7 +104,9 @@ export function AgentPanel({
     [project?.id],
   );
   async function send() {
-    if (!project || !canSend || running) return;
+    if (!project || !canSend || sending.current) return;
+    sending.current = true;
+    setFeedback("已提交，正在处理…");
     setError("");
     const requestId = crypto.randomUUID(),
       text = prompt || (images.length ? "请结合附图调整当前页面。" : "");
@@ -134,11 +157,21 @@ export function AgentPanel({
           ),
         );
       } else await desktop().models.stream(project.id, requestId, text, images);
+      setFeedback(
+        prototypeContext
+          ? "修改已保存，请在画布检查新的原型。"
+          : "回复已完成。",
+      );
       setPrompt("");
       setTargets([]);
       setImages([]);
     } catch (error) {
       const waiting = errorText(error).includes("等待你回答澄清问题");
+      setFeedback(
+        waiting
+          ? "需要确认关键问题，请查看上方问询；你的输入已保留。"
+          : "这次请求尚未完成，描述和图片已保留。",
+      );
       setError(waiting ? "" : taskFeedback(errorText(error)));
       setMessages((items) =>
         items.map((m) =>
@@ -153,11 +186,15 @@ export function AgentPanel({
         ),
       );
     } finally {
+      sending.current = false;
       setRunning(false);
     }
   }
   return (
-    <aside className="agent-panel">
+    <aside
+      className="agent-panel"
+      data-prototype-version={prototypeContext?.versionId ?? ""}
+    >
       <header>
         <div>
           <span className="agent-symbol">✳</span>
@@ -220,11 +257,6 @@ export function AgentPanel({
               )}
             </div>
           ))}
-        {workflowStep !== "sources" && workflowStep !== "data" && error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
       </div>
       {workflowStep !== "sources" && workflowStep !== "data" && (
         <div className="composer">
@@ -333,6 +365,16 @@ export function AgentPanel({
               rows={targets.length ? 2 : 4}
               maxLength={3000}
             />
+            {feedback && (
+              <p className="composer-feedback" role="status">
+                {feedback}
+              </p>
+            )}
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
             <ImageAttachments
               images={images}
               onChange={setImages}
@@ -380,6 +422,7 @@ export function AgentPanel({
               ) : (
                 <button
                   className={targets.length ? "primary" : "send"}
+                  type="submit"
                   aria-label="发送修改要求"
                   disabled={!canSend}
                 >
