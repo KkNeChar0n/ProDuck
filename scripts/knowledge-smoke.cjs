@@ -519,6 +519,40 @@ let server, debugWindow;
   console.log(
     "PASS submit failure: local error feedback, prompt and image retained, no replacement of prior candidate",
   );
+  await js(
+    `window.produck.workbench.recordCheck(${JSON.stringify(id)},${JSON.stringify(editedId)},"filter","failed","fixture: reviewer confirms checker false positive")`,
+  );
+  await wait(
+    () =>
+      js(
+        "[...document.querySelectorAll('button')].some(b=>b.textContent==='人工确认通过'&&!b.disabled)",
+      ),
+    "manual approval available",
+  );
+  await click("人工确认通过");
+  await wait(
+    async () =>
+      (
+        await js(`window.produck.workbench.versions(${JSON.stringify(id)})`)
+      ).find((v) => v.id === editedId)?.approved,
+    "manual approval persisted",
+  );
+  const accepted = await js(
+    `window.produck.workbench.details(${JSON.stringify(id)},${JSON.stringify(editedId)})`,
+  );
+  assert.equal(accepted.approval.mode, "manual");
+  assert(accepted.approval.failedChecks.includes("filter"));
+  assert.equal(
+    (
+      await js(
+        `window.produck.workbench.checks(${JSON.stringify(id)},${JSON.stringify(editedId)})`,
+      )
+    )[0].result,
+    "failed",
+  );
+  console.log(
+    "PASS manual approval UI: explicit click bypasses failed check, preserves original evidence and audit record",
+  );
   await wc.loadURL("about:blank");
   stopModels();
   await stop();

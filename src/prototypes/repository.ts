@@ -11,6 +11,7 @@ import type { ProjectRepository } from "../projects/repository.js";
 import type {
   PrototypeVersion,
   PrototypeDetails,
+  PrototypeApproval,
 } from "../contracts/workbench.js";
 export const hash = (html: string) =>
   createHash("sha256").update(html).digest("hex");
@@ -112,7 +113,7 @@ export class PrototypeRepository {
     const value = JSON.parse(readFileSync(path, "utf8"));
     if (value.contentHash !== hash(html))
       throw new Error("版本说明与原型内容不匹配");
-    return value;
+    return { ...value, approval: this.approval(projectId, id) };
   }
   checks(projectId: string, id: string): PrototypeCheck[] {
     const html = this.read(projectId, id),
@@ -165,13 +166,57 @@ export class PrototypeRepository {
         .run(id, contentHash);
     return records;
   }
-  approve(projectId: string, id: string): PrototypeVersion {
-    if (this.details(projectId, id)?.selfValidation?.status === "failed")
+  approval(projectId: string, id: string): PrototypeApproval | undefined {
+    const contentHash = hash(this.read(projectId, id));
+    if (
+      !this.db
+        .prepare(
+          "SELECT 1 FROM approvals WHERE artifact_id=? AND content_hash=?",
+        )
+        .get(id, contentHash)
+    )
+      return;
+    const path = projectPath(
+      this.projects.context(projectId).workspace,
+      `prototypes/${id}-approval.json`,
+    );
+    if (!existsSync(path)) return;
+    const value: PrototypeApproval = JSON.parse(readFileSync(path, "utf8"));
+    if (value.versionId === id && value.contentHash === contentHash)
+      return value;
+  }
+  approve(projectId: string, id: string, manual = false): PrototypeVersion {
+    const details = this.details(projectId, id);
+    if (!manual && details?.selfValidation?.status === "failed")
       throw new Error("此页面自检失败，请先修复并重新验证");
-    if (this.checks(projectId, id).some((c) => c.result === "failed"))
+    if (
+      !manual &&
+      this.checks(projectId, id).some((c) => c.result === "failed")
+    )
       throw new Error("此版本存在失败检查项，请修复或重新检查后再通过");
     const contentHash = hash(this.read(projectId, id));
     const found = this.list(projectId).find((v) => v.id === id)!;
+    const approvedAt = new Date().toISOString();
+    atomicWrite(
+      projectPath(
+        this.projects.context(projectId).workspace,
+        `prototypes/${id}-approval.json`,
+      ),
+      JSON.stringify(
+        {
+          mode: manual ? "manual" : "checked",
+          versionId: id,
+          contentHash,
+          approvedAt,
+          validationStatus: details?.selfValidation?.status ?? "not-run",
+          failedChecks: this.checks(projectId, id)
+            .filter((c) => c.result === "failed")
+            .map((c) => c.key),
+        } satisfies PrototypeApproval,
+        null,
+        2,
+      ),
+    );
     if (!found.approved)
       this.db
         .prepare("INSERT INTO approvals VALUES(?,?,?,?)")

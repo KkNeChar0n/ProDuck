@@ -105,17 +105,10 @@ export function Workbench({
   const approvalReason =
     lockReason ||
     (historical ? "历史原型仅供查看，请先制作当前版本原型。" : "") ||
-    (!ready
-      ? "正在加载原型。"
-      : current?.approved
-        ? "当前页已通过。"
-        : runtimeIssue
-          ? "请先修复原型运行异常。"
-          : details?.sourceProject &&
-              (details.selfValidation?.status !== "passed" ||
-                !details.selfValidation.scenarioCount)
-            ? "请先点击“重新自检并修复”，完成交互检查后才能通过。"
-            : "");
+    (!ready ? "正在加载原型。" : current?.approved ? "当前页已通过。" : "");
+  const taskReviewed =
+    !!state?.task?.reviewedVersionId &&
+    versions.some((v) => v.id === state.task?.reviewedVersionId && v.approved);
   const togglePicker = useCallback(async () => {
     await desktop().workbench.selectionMode(projectId, !picking);
     setPicking(!picking);
@@ -412,30 +405,34 @@ export function Workbench({
             role="status"
           >
             <strong>
-              {running
-                ? "正在处理"
-                : state.task.state === "succeeded"
-                  ? ["draw", "iterate"].includes(step)
-                    ? runtimeIssue
-                      ? "原型运行异常"
-                      : "原型已生成，待体验审核"
-                    : "任务完成"
-                  : state.task.state === "waiting-input"
-                    ? "等待你的回答"
-                    : state.task.state === "cancelled"
-                      ? "已停止"
-                      : "未完成"}
+              {taskReviewed
+                ? "已人工验收"
+                : running
+                  ? "正在处理"
+                  : state.task.state === "succeeded"
+                    ? ["draw", "iterate"].includes(step)
+                      ? runtimeIssue
+                        ? "原型运行异常"
+                        : "原型已生成，待体验审核"
+                      : "任务完成"
+                    : state.task.state === "waiting-input"
+                      ? "等待你的回答"
+                      : state.task.state === "cancelled"
+                        ? "已停止"
+                        : "未完成"}
             </strong>
             <p>
-              {["draw", "iterate"].includes(step) &&
-              state.task.state === "succeeded"
-                ? runtimeIssue
-                  ? "生成完成，但页面运行失败，请先处理上方错误。"
-                  : "请确认页面可正常操作后再通过审核。"
-                : state.task.retryBlocked ||
-                  (state.task.state === "failed"
-                    ? taskFeedback(state.task.message)
-                    : state.task.message)}
+              {taskReviewed
+                ? "你已确认当前原型可用，原检查记录仍保留供参考。"
+                : ["draw", "iterate"].includes(step) &&
+                    state.task.state === "succeeded"
+                  ? runtimeIssue
+                    ? "生成完成，但页面运行失败，请先处理上方错误。"
+                    : "请确认页面可正常操作后再通过审核。"
+                  : state.task.retryBlocked ||
+                    (state.task.state === "failed"
+                      ? taskFeedback(state.task.message)
+                      : state.task.message)}
             </p>
             {running && (
               <small>
@@ -781,13 +778,25 @@ export function Workbench({
                 title={approvalReason || "通过当前页面"}
                 onClick={() =>
                   void perform(async () => {
-                    await desktop().workbench.approve(projectId, selected);
+                    await desktop().workbench.approve(projectId, selected, {
+                      manual: true,
+                    });
+                    setDetails(
+                      await desktop().workbench.details(projectId, selected),
+                    );
                     await refresh();
                   })
                 }
               >
-                {current.approved ? "当前页已通过" : "通过当前页"}
+                {current.approved ? "当前页已通过" : "人工确认通过"}
               </button>
+              <small>
+                {current.approved && details?.approval?.mode === "manual"
+                  ? "已人工通过 · 原检查记录保留"
+                  : !current.approved
+                    ? "确认原型可用后即可通过，无需等待自动检查全部通过；检查记录会保留。"
+                    : ""}
+              </small>
               {!current.approved && approvalReason && (
                 <small>{approvalReason}</small>
               )}

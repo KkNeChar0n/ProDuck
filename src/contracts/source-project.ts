@@ -47,6 +47,7 @@ export interface SourceProjectState {
     batch?: import("./workbench.js").ElementPromptBatch;
     previewState?: import("./workbench.js").PreviewState;
     retryBlocked?: string;
+    reviewedVersionId?: string;
     message: string;
     characters: number;
     startedAt: string;

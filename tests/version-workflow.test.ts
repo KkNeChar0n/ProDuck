@@ -279,3 +279,35 @@ test("deleted page tasks stay removed and do not block freezing or reappear thro
     f.close();
   }
 });
+
+test("explicit manual approval permits baseline after failed checks and preserves evidence", async () => {
+  const f = fixture();
+  try {
+    const id = f.projects.createRelease(f.project.id, "人工验收").id;
+    await f.workflow.import(id, f.input);
+    await seed(f, id);
+    (f.source as any).validator = async () => {
+      throw Error("must not rerun");
+    };
+    for (const vid of Object.values(f.source.state(id).candidates)) {
+      f.versions.recordCheck(
+        id,
+        vid,
+        "filter",
+        "failed",
+        "检查误判，人工已核对",
+      );
+      f.versions.approve(id, vid, true);
+    }
+    await f.workflow.freeze(id);
+    assert.equal(f.workflow.state(id).phase, "data");
+    const exported = await f.workflow.export(id);
+    assert(exported.versionId);
+    for (const vid of Object.values(f.source.state(id).candidates)) {
+      assert.equal(f.versions.checks(id, vid)[0].result, "failed");
+      assert.equal(f.versions.approval(id, vid)?.mode, "manual");
+    }
+  } finally {
+    f.close();
+  }
+});

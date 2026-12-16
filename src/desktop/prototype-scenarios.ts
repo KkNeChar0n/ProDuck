@@ -26,10 +26,19 @@ function executeStep(step: ScenarioStep) {
   } catch {
     return { ok: false, detail: "无效选择器：" + step.selector };
   }
+  // Native options have no layout box when the select is closed. Count their
+  // availability under a visible select, including explicitly disabled options.
+  const countable = (e: Element) =>
+    e.tagName === "OPTION"
+      ? !e.hasAttribute("hidden") &&
+        !e.closest("optgroup[hidden]") &&
+        !!e.closest("select") &&
+        visible(e.closest("select")!)
+      : visible(e);
   if (step.action === "expect-count")
     return {
-      ok: nodes.filter(visible).length >= step.min!,
-      detail: `可见数量 ${nodes.filter(visible).length}，需要至少 ${step.min}`,
+      ok: nodes.filter(countable).length >= step.min!,
+      detail: `可见数量 ${nodes.filter(countable).length}，需要至少 ${step.min}`,
     };
   if (step.action === "expect-hidden")
     return { ok: !nodes.some(visible), detail: "元素应隐藏或不存在" };
@@ -175,15 +184,26 @@ export async function runScenarios(
         .filter((s) => s.action === "fill" && s.value)
         .map((s) => s.value!);
       const outputs = assertions.filter(
-        (s) =>
-          ["expect-text", "expect-value"].includes(s.action) &&
-          values.some((value) => s.value?.includes(value)),
+        (s, index) =>
+          !initial[index]?.ok &&
+          (values.length
+            ? ["expect-text", "expect-value"].includes(s.action) &&
+              values.some((value) => s.value?.includes(value))
+            : [
+                "expect-text",
+                "expect-value",
+                "expect-count",
+                "expect-visible",
+              ].includes(s.action)),
       );
+      // Recheck final outcomes; an assertion that only held earlier is not evidence.
+      const finalResults = await Promise.all(outputs.map(apply));
+      const verified = outputs.filter((_, i) => finalResults[i].ok);
       const durable = await evaluate(
-        `(()=>{const steps=${JSON.stringify(outputs)};return steps.some(s=>{try{return [...document.querySelectorAll(s.selector)].some(e=>{const r=e.getBoundingClientRect();return r.width&&r.height&&!e.closest('[role="alert"],[role="status"],[aria-live],.toast,.el-message,.ant-message,.notification')&&!/成功|仅预览|模拟成功/.test(e.textContent||'')&&!(e.matches('input,textarea')&&document.activeElement===e)})}catch{return false}})})()`,
+        `(()=>{const steps=${JSON.stringify(verified)};return steps.some(s=>{try{return [...document.querySelectorAll(s.selector)].some(e=>{const r=e.getBoundingClientRect();return r.width&&r.height&&!e.closest('[role="alert"],[role="status"],[aria-live],.toast,.el-message,.ant-message,.notification')&&!/成功|仅预览|模拟成功/.test(e.textContent||'')&&!(e.matches('input,textarea')&&document.activeElement===e)})}catch{return false}})})()`,
       );
       if (!durable) {
-        const message = `${scenario.name}：保存后必须在列表、详情或重新打开的编辑页读回唯一输入，成功提示不能作为数据写入证明`;
+        const message = `${scenario.name}：保存后未验证记录、选项或状态的实际变化；成功提示不能作为数据写入证明`;
         errors.push(message);
         report.push({
           label: scenario.name,

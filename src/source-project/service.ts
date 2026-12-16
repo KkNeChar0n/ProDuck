@@ -1304,7 +1304,24 @@ export class SourceProjectService {
           revision.selfValidation.errors.join("；"),
       );
   }
+  acknowledgeReview(id: string, versionId: string) {
+    const state = this.state(id);
+    const pageId = this.versions.details(id, versionId)?.sourceProject?.pageId;
+    if (!pageId || state.candidates[pageId] !== versionId) return;
+    if (state.task?.pageId === pageId && state.task.state !== "running") {
+      state.task.reviewedVersionId = versionId;
+      this.save(id, state);
+    }
+    for (const r of this.clarifications?.list(id) ?? [])
+      if (
+        r.status === "failed" &&
+        r.operation.kind === "source" &&
+        r.operation.pageId === pageId
+      )
+        this.clarifications!.completeRetry(id, r.id);
+  }
   assertValidated(id: string, versionId: string) {
+    if (this.versions.approval(id, versionId)?.mode === "manual") return;
     if (!this.validator || !this.versions.details(id, versionId)?.sourceProject)
       return;
     const validation = this.versions.details(id, versionId)?.selfValidation;

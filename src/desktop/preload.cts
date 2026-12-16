@@ -316,8 +316,11 @@ contextBridge.exposeInMainWorld(
         ipcRenderer.on("canvas:gesture", listener);
         return () => ipcRenderer.removeListener("canvas:gesture", listener);
       },
-      approve: (id: string, versionId: string) =>
-        ipcRenderer.invoke("prototypes:approve", id, versionId),
+      approve: (
+        id: string,
+        versionId: string,
+        options?: { manual?: boolean },
+      ) => ipcRenderer.invoke("prototypes:approve", id, versionId, options),
       restore: (id: string, versionId: string) =>
         ipcRenderer.invoke("prototypes:restore", id, versionId),
       onProgress: (callback: (data: unknown) => void) => {

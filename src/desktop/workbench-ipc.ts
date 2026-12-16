@@ -817,11 +817,25 @@ export function registerWorkbenchIpc(
       return versions.recordCheck(id, versionId, key, result, note);
     },
   );
-  ipcMain.handle("prototypes:approve", (e, id: string, versionId: string) => {
-    trusted(e, id);
-    sourceProject.assertValidated(id, versionId);
-    return versions.approve(id, versionId);
-  });
+  ipcMain.handle(
+    "prototypes:approve",
+    (e, id: string, versionId: string, options?: { manual?: boolean }) => {
+      trusted(e, id);
+      const details = versions.details(id, versionId);
+      if (details?.sourceProject) {
+        const state = sourceProject.state(id);
+        if (state.task?.state === "running")
+          throw new Error("请先停止当前任务，再确认页面");
+        if (state.snapshot?.id !== details.sourceProject.snapshotId)
+          throw new Error("请选择当前导入版本的原型");
+      }
+      const manual = options?.manual === true;
+      if (!manual) sourceProject.assertValidated(id, versionId);
+      const version = versions.approve(id, versionId, manual);
+      sourceProject.acknowledgeReview(id, versionId);
+      return version;
+    },
+  );
   ipcMain.handle("prototypes:restore", (e, id: string, versionId: string) => {
     trusted(e, id);
     return versions.details(id, versionId)?.sourceProject

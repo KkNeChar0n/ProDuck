@@ -104,7 +104,16 @@ export interface PrototypeEdit {
   elementId?: string;
   state?: PreviewState;
 }
+export interface PrototypeApproval {
+  mode: "manual" | "checked";
+  versionId: string;
+  contentHash: string;
+  approvedAt: string;
+  validationStatus: "passed" | "failed" | "not-run";
+  failedChecks: PrototypeCheckKey[];
+}
 export interface PrototypeDetails {
+  approval?: PrototypeApproval;
   selfValidation?: import("./prototype-validation.js").PrototypeValidation;
   bundle?: {
     fingerprint: string;

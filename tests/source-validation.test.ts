@@ -216,6 +216,19 @@ test("two unsuccessful repairs preserve failed evidence and block approval", asy
     );
     assert.throws(() => f.versions.approve(f.id, vid), /自检失败/);
     assert.throws(() => f.source.assertValidated(f.id, vid), /自检修复/);
+    const report = f.versions.details(f.id, vid)?.selfValidation;
+    f.versions.approve(f.id, vid, true);
+    f.source.acknowledgeReview(f.id, vid);
+    assert.doesNotThrow(() => f.source.assertValidated(f.id, vid));
+    assert.equal(f.source.state(f.id).task?.reviewedVersionId, vid);
+    assert.deepEqual(f.versions.details(f.id, vid)?.selfValidation, report);
+    assert.equal(f.versions.details(f.id, vid)?.approval?.mode, "manual");
+    const copy = f.versions.restore(f.id, vid);
+    assert.equal(f.versions.details(f.id, copy.id)?.approval, undefined);
+    assert.throws(() => f.source.assertValidated(f.id, copy.id));
+    f.versions.recordCheck(f.id, vid, "filter", "failed", "重新发现问题");
+    assert.equal(f.versions.approval(f.id, vid), undefined);
+    assert.throws(() => f.source.assertValidated(f.id, vid));
   } finally {
     f.close();
   }

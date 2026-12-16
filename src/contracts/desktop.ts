@@ -212,7 +212,11 @@ export interface DesktopBridge {
     onCanvasGesture(
       callback: (gesture: import("./workbench.js").CanvasGesture) => void,
     ): () => void;
-    approve(id: string, versionId: string): Promise<PrototypeVersion>;
+    approve(
+      id: string,
+      versionId: string,
+      options?: { manual?: boolean },
+    ): Promise<PrototypeVersion>;
     restore(id: string, versionId: string): Promise<PrototypeVersion>;
     onProgress(callback: (event: GenerationProgress) => void): () => void;
   };
