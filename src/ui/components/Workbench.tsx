@@ -1,4 +1,5 @@
 import { taskFeedback } from "../../contracts/task-feedback";
+import { ValidationReport } from "./ValidationReport";
 import { ModuleUnderstanding } from "./ModuleUnderstanding";
 import { ReferencePanel } from "./ReferencePanel";
 import { reviewSections } from "../../contracts/page-groups";
@@ -718,31 +719,11 @@ export function Workbench({
                       ? "场景自检通过，可开始人工验收"
                       : "基础检查通过，请补充完整交互自检"
                     : details.selfValidation?.status === "failed"
-                      ? "自检失败，暂不可验收"
+                      ? "部分场景尚未自动确认，可手动验收"
                       : "此页面尚未完成自动自检"}
               </strong>
               {details.selfValidation && (
-                <details>
-                  <summary>
-                    查看检查步骤 · 自动修复 {details.selfValidation.repairs} 轮
-                  </summary>
-                  {details.selfValidation.steps.map((check, index) => (
-                    <p key={index}>
-                      {check.status === "passed"
-                        ? "✓"
-                        : check.status === "failed"
-                          ? "✕"
-                          : "—"}{" "}
-                      {check.label}：{check.detail}
-                    </p>
-                  ))}
-                  {details.selfValidation.errors.map((message, index) => (
-                    <p className="error" key={index}>
-                      {message}
-                    </p>
-                  ))}
-                  <small>{details.selfValidation.coverage}</small>
-                </details>
+                <ValidationReport report={details.selfValidation} />
               )}
               <button
                 disabled={!!selfCheckReason}
