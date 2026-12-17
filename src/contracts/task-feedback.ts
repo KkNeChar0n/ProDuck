@@ -1,5 +1,9 @@
+import { validationErrorIssues } from "./validation-feedback.js";
 /** Keep diagnostics available without asking a product manager to interpret them. */
 export function taskFeedback(error: string) {
+  const issues = validationErrorIssues(error);
+  if (issues.length)
+    return issues.map((issue) => `${issue.scene}：${issue.reason}`).join("\n");
   if (/自检未通过|自检不通过|失败候选|修复未应用|精确补丁/.test(error))
     return "页面草稿已保留，部分操作还没通过自动检查。你可以先体验并提出修改意见，也可以让 agent 继续修复。";
   if (/执行预算|上下文/.test(error))
@@ -9,6 +13,6 @@ export function taskFeedback(error: string) {
   if (/HTML 不完整|未返回页面 HTML/.test(error))
     return "这次模型没有返回完整页面，当前进度已保留，可以重试。";
   if (error.length > 180 || /\{"|patches|scenarios|Error:/.test(error))
-    return "这次任务尚未完成，已有内容已保留。可以重试，具体原因收在下方详情中。";
+    return "这次任务尚未完成，已有内容已保留。程序暂时无法判断具体原因，可以重试；排查记录已保存在本地。";
   return error || "回答已保存，可以继续完成原型。";
 }

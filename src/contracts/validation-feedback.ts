@@ -64,3 +64,26 @@ export function validationIssues(report: PrototypeValidation) {
     return true;
   });
 }
+
+/** Read historical task errors too; the raw diagnostic stays in the saved log. */
+export function validationErrorIssues(error: string) {
+  const body = error.replace(/^.*?已保留失败候选[：:]\s*/s, "");
+  const issues: ReturnType<typeof validationFeedback>[] = [];
+  const pattern =
+    /(?:^|[；\n])([^：；\n{}"<>]{1,160})：(选择器应唯一定位[^；\n]*|无效选择器[^；\n]*|关联跳转请求[^；\n]*|预期结果在操作前已经满足[^；\n]*|保存后未验证[^；\n]*|目标被弹窗[^；\n]*|目标不可操作[^；\n]*|运行异常[^；\n]*|未找到所需演示选项[^；\n]*|期望文本[^；\n]*|期望值[^；\n]*|可见数量[^；\n]*|匹配 \d+ 个可见元素[^；\n]*|元素应隐藏[^；\n]*)/g;
+  for (const match of body.matchAll(pattern)) {
+    const scene = match[1].trim();
+    const issue = validationFeedback({
+      label: scene + (/点击/.test(scene) ? " · 点击" : ""),
+      status: "failed",
+      detail: match[2],
+    });
+    if (
+      !issues.some(
+        (old) => old.scene === issue.scene && old.reason === issue.reason,
+      )
+    )
+      issues.push(issue);
+  }
+  return issues;
+}

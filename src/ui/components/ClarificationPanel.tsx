@@ -1,6 +1,7 @@
 import { ImageAttachments, pasteImages } from "./ImageAttachments";
 import type { PromptImage } from "../../contracts/prompt-images";
 import { taskFeedback } from "../../contracts/task-feedback";
+import { validationErrorIssues } from "../../contracts/validation-feedback";
 import { useEffect, useState } from "react";
 import type { ClarificationRecord } from "../../contracts/clarification";
 import { desktop, errorText } from "../bridge";
@@ -19,6 +20,7 @@ function Question({
     [error, setError] = useState("");
   const [images, setImages] = useState<PromptImage[]>([]);
   const q = record.question;
+  const issues = validationErrorIssues(record.error || "");
   async function perform(fn: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -26,7 +28,7 @@ function Question({
       await fn();
       await refresh();
     } catch (e) {
-      setError(errorText(e));
+      setError(taskFeedback(errorText(e)));
     } finally {
       setBusy(false);
     }
@@ -36,7 +38,9 @@ function Question({
       <strong>
         {record.status === "pending"
           ? "需要你确认，任务已暂停"
-          : "任务执行未完成"}
+          : issues.length
+            ? "部分操作尚未自动确认"
+            : "任务执行未完成"}
       </strong>
       {record.status === "pending" && q ? (
         <form
@@ -117,12 +121,23 @@ function Question({
         </form>
       ) : (
         <>
-          <p>{taskFeedback(record.error || "")}</p>
-          {record.error && (
-            <details>
-              <summary>查看具体原因（可选）</summary>
-              <p className="task-diagnostics">{record.error}</p>
-            </details>
+          {issues.length ? (
+            <>
+              {issues.map((issue, index) => (
+                <div key={index}>
+                  <p>
+                    <strong>{issue.scene}</strong>
+                  </p>
+                  <p>{issue.reason}</p>
+                  <p>你可以：{issue.next}</p>
+                </div>
+              ))}
+              <p className="muted">
+                原型已保留。这是自动检查没测完，不代表该功能一定不能用；手动确认正常后，可在原型处点击「人工确认通过」。
+              </p>
+            </>
+          ) : (
+            <p>{taskFeedback(record.error || "")}</p>
           )}
           <div className="source-actions">
             <button
