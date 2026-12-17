@@ -7,6 +7,7 @@ import {
 import { generateFromFoundation } from "./foundation-generator.js";
 import type { PageFoundation } from "./page-foundation.js";
 import { editIndependentChunks } from "./independent-edit.js";
+import { editSourceChunks } from "./source-edit.js";
 import { promptImages, type PromptImage } from "../contracts/prompt-images.js";
 import { recoverGeneration } from "./generation-recovery.js";
 import { repairIndependent } from "./independent-repair.js";
@@ -425,12 +426,15 @@ export class SourceProjectService {
   ) {
     const technicalOnly = phase !== "product";
     const operation = this.operation(state);
+    const sourceEdit = prompt.startsWith("PRODUCK_SOURCE_EDIT_");
     const focusedRepair =
+      sourceEdit ||
       /^PRODUCK_INDEPENDENT_(?:REPAIR|EDIT_PLAN|EDIT_PATCH)/.test(prompt);
     const independentRequest =
       prompt.startsWith("PRODUCK_INDEPENDENT_") ||
       prompt.startsWith("PRODUCK_KNOWLEDGE_") ||
-      prompt.startsWith("PRODUCK_SOURCE_NATIVE_");
+      prompt.startsWith("PRODUCK_SOURCE_NATIVE_") ||
+      sourceEdit;
     const targetPage = state.snapshot?.pages.find(
       (p) => p.id === state.task?.pageId,
     );
@@ -493,6 +497,14 @@ export class SourceProjectService {
 
     // Put the relation index before source excerpts so preflight cannot lose existing pages.
     const firstLine = prompt.indexOf("\n");
+    if (sourceEdit)
+      prompt =
+        prompt.slice(0, firstLine + 1) +
+        productCoreMemory +
+        "\n当前页与可复用页面（仅索引）：" +
+        boundedRelations(related || [], targetPage?.id, 4000) +
+        "\n" +
+        prompt.slice(firstLine + 1);
     if (!focusedRepair)
       prompt =
         prompt.slice(0, firstLine + 1) +
@@ -531,7 +543,7 @@ export class SourceProjectService {
           confirmed +
           clarificationProtocol;
     }
-    if (independentRequest && prompt.length > 52000)
+    if (independentRequest && prompt.length > 48000)
       throw Error(
         "当前子任务与确认记录超过执行预算，已保留已有条目；未发送不完整上下文",
       );
@@ -2191,6 +2203,67 @@ export class SourceProjectService {
           ...i,
           source: revision.elements[i.elementId.replace(/--\d+$/, "")],
         }));
+        if (revision.sourceNative) {
+          const root = snapshotDirectory(
+            this.projects.context(id).workspace,
+            revision.snapshot,
+          );
+          const files = Object.fromEntries(
+            [...new Set(revision.files)]
+              .filter((path) => /\.(vue|js|ts|json|css)$/.test(path))
+              .map((path) => [
+                path,
+                revision.overrides[path] ??
+                  readFileSync(projectPath(root, path), "utf8"),
+              ]),
+          );
+          files["mock-data.json"] = JSON.stringify(revision.mocks, null, 2);
+          files["test-scenarios.json"] = JSON.stringify(
+            revision.scenarios ?? [],
+            null,
+            2,
+          );
+          const updated = await editSourceChunks(
+            files,
+            `用户修改要求：${prompt}\n元素与要求绑定：${JSON.stringify(bound)}`,
+            async (input, execution) =>
+              this.json(
+                await this.ask(
+                  id,
+                  state,
+                  input,
+                  signal,
+                  execution ? "repair" : "product",
+                ),
+              ),
+          );
+          const overrides = { ...revision.overrides };
+          for (const path of revision.files)
+            if (updated[path] !== undefined && updated[path] !== files[path])
+              overrides[path] = updated[path];
+          const next = {
+            ...revision,
+            overrides,
+            mocks: this.validateMocks(JSON.parse(updated["mock-data.json"])),
+            scenarios: parseScenarios(
+              JSON.parse(updated["test-scenarios.json"]),
+            ),
+          };
+          const checked = await this.checked(id, state, next, signal);
+          signal.throwIfAborted();
+          created = this.create(
+            id,
+            state,
+            checked.revision,
+            checked.html,
+            baselineId,
+            prompt,
+            batch,
+            previewState,
+          );
+          this.requirePassed(checked.revision);
+          return;
+        }
         const page = revision.snapshot.pages.find(
           (p) => p.id === revision.pageId,
         )!;

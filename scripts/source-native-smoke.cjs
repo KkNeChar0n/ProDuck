@@ -201,6 +201,41 @@ app.on("window-all-closed", () => {});
   console.log(
     "PASS source-native: production generation preserves original Vue/template/CSS, two viewport layouts match source, native events, required validation, create/edit/delete/search/readback/reset, zero network",
   );
+  const editPrompts = [];
+  service.ask = async (_id, _state, prompt) => {
+    editPrompts.push(prompt);
+    assert(prompt.length < 24000);
+    if (prompt.startsWith("PRODUCK_SOURCE_EDIT_PLAN")) {
+      const index = JSON.parse(prompt.split("片段索引：")[1]);
+      return JSON.stringify({
+        chunks: index
+          .filter((entry) => entry.file === page.file)
+          .map((entry) => entry.id),
+      });
+    }
+    assert(prompt.startsWith("PRODUCK_SOURCE_EDIT_PATCH"));
+    return JSON.stringify({
+      patches: [{ before: "<h1>记录管理</h1>", after: "<h1>记录维护</h1>" }],
+    });
+  };
+  const edited = await service.edit(
+    id,
+    vid,
+    "标题改为记录维护，保留新增编辑功能",
+  );
+  await loadHtml(versions.read(id, edited.id));
+  assert.equal(
+    await js("document.querySelector('h1').textContent"),
+    "记录维护",
+  );
+  await js("document.querySelector('.edit').click()");
+  assert.equal(await js("document.querySelector('#name').value"), "甲");
+  assert.equal(readFileSync(join(input, page.file), "utf8"), original);
+  assert.equal(versions.read(id, vid), html);
+  assert.equal(editPrompts.length, 2);
+  console.log(
+    "PASS source-native correction: bounded retrieval, exact local patch, compiled candidate edits correctly, prior candidate/source preserved",
+  );
   win.destroy();
   db.close();
   app.exit(0);
