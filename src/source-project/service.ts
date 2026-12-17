@@ -1,3 +1,9 @@
+import {
+  assertSourceVisualsUnchanged,
+  sourceAdaptationRules,
+  sourceRuntimeExcerpt,
+  routeStorageSeeds,
+} from "./source-visual-lock.js";
 import { generateFromFoundation } from "./foundation-generator.js";
 import type { PageFoundation } from "./page-foundation.js";
 import { editIndependentChunks } from "./independent-edit.js";
@@ -96,6 +102,7 @@ interface State extends SourceProjectState {
   snapshot: SourceSnapshot | null;
 }
 export interface Revision {
+  sourceNative?: boolean;
   independent?: IndependentDocument;
   snapshot: SourceSnapshot;
   pageId: string;
@@ -422,7 +429,8 @@ export class SourceProjectService {
       /^PRODUCK_INDEPENDENT_(?:REPAIR|EDIT_PLAN|EDIT_PATCH)/.test(prompt);
     const independentRequest =
       prompt.startsWith("PRODUCK_INDEPENDENT_") ||
-      prompt.startsWith("PRODUCK_KNOWLEDGE_");
+      prompt.startsWith("PRODUCK_KNOWLEDGE_") ||
+      prompt.startsWith("PRODUCK_SOURCE_NATIVE_");
     const targetPage = state.snapshot?.pages.find(
       (p) => p.id === state.task?.pageId,
     );
@@ -979,6 +987,7 @@ export class SourceProjectService {
     pageId: string,
     redraw = false,
     recoveredText?: string,
+    rendering: "source" | "independent" = "source",
   ) {
     requirePhase(this.projects.context(id).workspace, ["understand"]);
     if (this.running.has(id)) throw new Error("当前已有任务在运行");
@@ -1040,6 +1049,21 @@ export class SourceProjectService {
           }
         }
         const baselineId = state.candidates[pageId];
+        if (
+          rendering === "source" &&
+          snapshot.files.some(
+            (f) => f.path === page.file && f.path.endsWith(".vue"),
+          )
+        ) {
+          await this.generateSourceCandidate(
+            id,
+            state,
+            pageId,
+            signal,
+            baselineId,
+          );
+          return;
+        }
         // Repeated generation always produces a separate candidate; approved history stays intact.
         let foundation = readVisualReference(
           this.projects.context(id).workspace,
@@ -1151,6 +1175,112 @@ export class SourceProjectService {
         this.requirePassed(checked.revision);
       },
     );
+  }
+  private async generateSourceCandidate(
+    id: string,
+    state: State,
+    pageId: string,
+    signal: AbortSignal,
+    baselineId?: string,
+  ) {
+    const snapshot = state.snapshot!,
+      page = snapshot.pages.find((p) => p.id === pageId)!;
+    state.task!.message = "正在直接编译原组件与原CSS，不采集静态布局";
+    this.save(id, state);
+    const root = snapshotDirectory(
+      this.projects.context(id).workspace,
+      snapshot,
+    );
+    const initial = await compilePage(root, snapshot, page, { responses: [] });
+    const paths = [
+      page.file,
+      ...initial.files.filter((p) => /Sidebar|Menu|dynamicMenu/i.test(p)),
+      ...initial.files.filter((p) =>
+        /\/api\/|\/stores\/|\/composables\//.test(p),
+      ),
+      ...(snapshot.layout ? [snapshot.layout] : []),
+      ...initial.files.filter((p) => !p.endsWith(".css")),
+    ];
+    const seedPaths = [
+      ...new Set([
+        ...initial.files,
+        ...snapshot.files
+          .filter((f) => /(?:routers?|routes)\.sample\.json$/.test(f.path))
+          .map((f) => f.path),
+      ]),
+    ].filter((p) => /\.(vue|js|ts|json)$/.test(p));
+    const presentationSeeds = routeStorageSeeds(
+      seedPaths.map((path) => ({
+        path,
+        source: readFileSync(projectPath(root, path), "utf8"),
+      })),
+    );
+    let runtimeContext = "";
+    for (const path of [...new Set(paths)]) {
+      if (!/\.(vue|js|ts|json)$/.test(path)) continue;
+      const excerpt = sourceRuntimeExcerpt(
+        path,
+        readFileSync(projectPath(root, path), "utf8"),
+      );
+      const remaining = 24000 - runtimeContext.length;
+      if (remaining < 200) break;
+      const limit = Math.min(
+        remaining - 100,
+        path === page.file ? 15000 : 3500,
+      );
+      runtimeContext += `\n文件 ${path}\n${excerpt.slice(0, limit)}${excerpt.length > limit ? "\n[节选，仅修改已提供原文；其他实现由Agent自行适配]" : ""}`;
+    }
+    const prompt = `PRODUCK_SOURCE_NATIVE_ADAPT\n${sourceAdaptationRules}\n已有路由样例会自动填充原菜单所需的内存路由配置；不要删除侧栏或改造成空菜单。\n只返回JSON {"mocks":{"responses":[只读或无需持久变化的模拟返回],"demo":共享临时数据仓库,"stores":可选虚构Pinia状态,"session":可选页面内存会话配置,"local":可选页面内存配置},"patches":[{"path":"已提供文件","before":"唯一精确原文","after":"仅替换业务逻辑"}],"scenarios":[实际结果测试]}。不需要改脚本时patches为空数组。优先配置原函数实际读取的数据形状，不纠结服务器是否存在；当前环境会拦截所有请求到本地，绝不会调用真实后端。不要把原本的开关变成下拉框、把固定触发条件变成可编辑字段、删除去重限制或重建卡片。\n${demoInstructions}\n${scenarioInstructions}\n当前页与业务依据：${this.independentContext(id, state, pageId).split("\n源码展示参考")[0].slice(0, 4000)}\n源码（局部引用，不修改未提供的原文）：${runtimeContext}`;
+    let revision: Revision | undefined;
+    let failure = "";
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const parsed = this.json(
+        await this.ask(
+          id,
+          state,
+          prompt +
+            (failure
+              ? `\n上一回复未应用：${failure}。自行纠正，只返回指定JSON。`
+              : ""),
+          signal,
+          "repair",
+        ),
+      );
+      try {
+        const candidate: Revision = {
+          snapshot,
+          pageId,
+          sourceNative: true,
+          mocks: this.validateMocks({
+            ...parsed.mocks,
+            session: { ...presentationSeeds.session, ...parsed.mocks?.session },
+            local: { ...presentationSeeds.local, ...parsed.mocks?.local },
+          }),
+          overrides: {},
+          files: initial.files,
+          elements: initial.elements,
+          scenarios: parseScenarios(parsed.scenarios),
+        };
+        revision = this.patches(id, candidate, {
+          patches: parsed.patches ?? [],
+        });
+        break;
+      } catch (error) {
+        failure = error instanceof Error ? error.message : String(error);
+        if (attempt === 2) throw error;
+      }
+    }
+    const checked = await this.checked(id, state, revision!, signal);
+    signal.throwIfAborted();
+    this.create(
+      id,
+      state,
+      checked.revision,
+      checked.html,
+      baselineId,
+      "保留原组件与CSS，接入前端演示数据",
+    );
+    this.requirePassed(checked.revision);
   }
   private async checkedIndependent(
     id: string,
@@ -1444,7 +1574,10 @@ export class SourceProjectService {
         readFileSync(projectPath(root, patch.path), "utf8");
       if (old.split(patch.before).length !== 2)
         throw new Error("原型交互补丁无法唯一匹配：" + patch.path);
-      overrides[patch.path] = old.replace(patch.before, () => patch.after);
+      const updated = old.replace(patch.before, () => patch.after);
+      if (revision.sourceNative)
+        assertSourceVisualsUnchanged(patch.path, old, updated);
+      overrides[patch.path] = updated;
     }
     return {
       ...revision,
@@ -1507,6 +1640,7 @@ export class SourceProjectService {
     const preparationFailures: string[] = [];
     const repairFailures: string[] = [];
     const page = revision.snapshot.pages.find((p) => p.id === revision.pageId)!;
+    const preservation = revision.sourceNative ? sourceAdaptationRules : "";
     const pageSource =
       revision.overrides[page.file] ??
       readFileSync(
@@ -1553,7 +1687,7 @@ export class SourceProjectService {
           const text = await this.ask(
             id,
             state,
-            `PRODUCK_PREPARE_DEMO\n当前是演示环境准备阶段，不是需求问询。列表缺少至少3条可区分的虚构记录。请先补齐列表、关联详情、可用操作权限和已完成公共实名/登录的身份状态，修复已有“仅预览不保存”分支，保留表单必填/格式校验。只返回 {"patches":[{"path":"已提供的相对文件路径","before":"唯一精确原文","after":"替换内容"}],"mocks":完整模拟配置}，允许精确补丁修改当前原型，不能只写测试或说明。数据必须接入当前页面真正读取的位置；新增/编辑/删除写入同一仓库。上一轮未应用原因：${planError || "首次尝试"}。\n${offlineInteractionRules}\n${demoInstructions}\n页面：${page.file}\n当前模拟配置：${JSON.stringify(revision.mocks)}\n${this.context(id, revision.snapshot, [page.file, ...revision.files.filter((file) => /useDataPermission|useTableQuery|\/api\/|\/stores\//.test(file)), ...revision.files], revision.overrides)}`,
+            `PRODUCK_PREPARE_DEMO\n${preservation}\n当前是演示环境准备阶段，不是需求问询。列表缺少至少3条可区分的虚构记录。请先补齐列表、关联详情、可用操作权限和已完成公共实名/登录的身份状态，修复已有“仅预览不保存”分支，保留表单必填/格式校验。只返回 {"patches":[{"path":"已提供的相对文件路径","before":"唯一精确原文","after":"替换内容"}],"mocks":完整模拟配置}，允许精确补丁修改当前原型，不能只写测试或说明。数据必须接入当前页面真正读取的位置；新增/编辑/删除写入同一仓库。上一轮未应用原因：${planError || "首次尝试"}。\n${offlineInteractionRules}\n${demoInstructions}\n页面：${page.file}\n当前模拟配置：${JSON.stringify(revision.mocks)}\n${this.context(id, revision.snapshot, [page.file, ...revision.files.filter((file) => /useDataPermission|useTableQuery|\/api\/|\/stores\//.test(file)), ...revision.files], revision.overrides)}`,
             signal,
             "repair",
           );
@@ -1696,7 +1830,7 @@ export class SourceProjectService {
         const text = await this.ask(
           id,
           state,
-          `PRODUCK_SELF_REPAIR\n修复离线原型的运行或交互错误。仅返回 JSON {"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}],"mocks":可选完整模拟数据}。只允许已提供源码。不得删除或降低已有测试用例的要求来通过检查；可通过 scenarios 补充缺失的测试场景（同名场景仅允许纠正选择器，动作、预期文本和数量保持不变），并修复原型代码和模拟数据。不得删除业务页面主体或关闭错误检测来通过检查；普通业务页使用已完成认证的演示状态，并同步满足相关按钮与数据权限；认证完整流程仅在独立拦截页保留。不能仅隐藏弹窗。\n${offlineInteractionRules}\n${demoInstructions}\n${scenarioInstructions}\n必须满足的测试用例：${JSON.stringify(revision.scenarios)}\n错误：${JSON.stringify({ errors: revision.selfValidation!.errors.map((e) => e.slice(0, 1200)), lastRepairFailure: repairFailures.at(-1) })}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 12000)}\n${this.context(id, revision.snapshot, [revision.snapshot.pages.find((p) => p.id === revision.pageId)!.file, ...revision.files], revision.overrides)}`,
+          `PRODUCK_SELF_REPAIR\n${preservation}\n修复离线原型的运行或交互错误。仅返回 JSON {"patches":[{"path":"相对路径","before":"唯一精确原文","after":"替换内容"}],"mocks":可选完整模拟数据}。只允许已提供源码。不得删除或降低已有测试用例的要求来通过检查；可通过 scenarios 补充缺失的测试场景（同名场景仅允许纠正选择器，动作、预期文本和数量保持不变），并修复原型代码和模拟数据。不得删除业务页面主体或关闭错误检测来通过检查；普通业务页使用已完成认证的演示状态，并同步满足相关按钮与数据权限；认证完整流程仅在独立拦截页保留。不能仅隐藏弹窗。\n${offlineInteractionRules}\n${demoInstructions}\n${scenarioInstructions}\n必须满足的测试用例：${JSON.stringify(revision.scenarios)}\n错误：${JSON.stringify({ errors: revision.selfValidation!.errors.map((e) => e.slice(0, 1200)), lastRepairFailure: repairFailures.at(-1) })}\n模拟数据：${JSON.stringify(revision.mocks).slice(0, 12000)}\n${this.context(id, revision.snapshot, [revision.snapshot.pages.find((p) => p.id === revision.pageId)!.file, ...revision.files], revision.overrides)}`,
           signal,
           "repair",
         );
@@ -1783,11 +1917,18 @@ export class SourceProjectService {
     const version = this.versions.create(id, html, [], baselineId ?? null, {
       request: prompt,
       selfValidation: revision.selfValidation,
-      foundation: revision.independent?.foundation,
+      foundation: revision.sourceNative
+        ? {
+            kind: "source-native",
+            nodes: 0,
+            notes: ["原组件、模板、CSS直接编译；运行依赖替换为前端临时数据。"],
+          }
+        : revision.independent?.foundation,
       batch,
       state: previewState,
       sourceProject: {
         mode: revision.independent ? "independent" : "compiled",
+        sourceNative: revision.sourceNative,
         snapshotId: revision.snapshot.id,
         pageId: page.id,
         file: page.file,

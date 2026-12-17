@@ -224,7 +224,13 @@ app.on("window-all-closed", () => {});
   service.approveMemory(id, "客户列表新增编辑删除");
   service.setFoundationRenderer(captureSourceFoundation);
   service.ask = async (_id, _state, p) => JSON.stringify(await ask(p));
-  const generated = await service.generate(id, page.id);
+  const generated = await service.generate(
+    id,
+    page.id,
+    false,
+    undefined,
+    "independent",
+  );
   assert.equal(generated.task.state, "succeeded", generated.task.message);
   const vid = generated.candidates[page.id];
   assert.equal(versions.details(id, vid).foundation.kind, "source");
@@ -232,7 +238,13 @@ app.on("window-all-closed", () => {});
   service.ask = async () => {
     throw Error("provider unavailable");
   };
-  const failed = await service.generate(id, page.id, true);
+  const failed = await service.generate(
+    id,
+    page.id,
+    true,
+    undefined,
+    "independent",
+  );
   assert.equal(failed.task.state, "failed");
   assert.equal(failed.candidates[page.id], vid);
   assert.equal(versions.read(id, vid), original);

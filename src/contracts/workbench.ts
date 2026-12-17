@@ -123,6 +123,7 @@ export interface PrototypeDetails {
     context: string;
   };
   sourceProject?: {
+    sourceNative?: boolean;
     snapshotId: string;
     pageId: string;
     file: string;

@@ -98,7 +98,7 @@ test("source evidence keeps presentation and input rules without importing backe
   assert.match(evidence, /color:red/);
   assert.doesNotMatch(evidence, /real-secret-endpoint/);
 });
-test("production generate skips broken source compilation; redraw, data freeze, clone and HTML diff retain history", async () => {
+test("explicit independent compatibility preserves redraw, data freeze, clone and HTML diff history", async () => {
   const root = mkdtempSync(join(tmpdir(), "produck-independent-"));
   const input = join(root, "input");
   mkdirSync(join(input, "src/views"), { recursive: true });
@@ -129,14 +129,20 @@ test("production generate skips broken source compilation; redraw, data freeze, 
     source.import(id, input);
     source.approveMemory(id, "仅实现产品需求");
     const page = source.state(id).snapshot!.pages[0];
-    let state = await source.generate(id, page.id);
+    let state = await source.generate(
+      id,
+      page.id,
+      false,
+      undefined,
+      "independent",
+    );
     assert.equal(state.task?.state, "succeeded", state.task?.message);
     const first = state.candidates[page.id];
     assert(source.revision(id, first).independent);
     assert.deepEqual(source.revision(id, first).overrides, {});
     assert.match(prompts[0], /PRODUCK_INDEPENDENT_PAGE/);
     assert.doesNotMatch(prompts[0], /missing-library/);
-    state = await source.generate(id, page.id, true);
+    state = await source.generate(id, page.id, true, undefined, "independent");
     const second = state.candidates[page.id];
     assert.equal(prepared, 2);
     assert.notEqual(first, second);

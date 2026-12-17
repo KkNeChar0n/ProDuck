@@ -203,6 +203,23 @@ let server, debugWindow;
     wc = win.webContents;
   debugWindow = win;
   registerProjectIpc(projects, () => win);
+  // Historical independent candidates keep their edit/retry contract. Source-native generation has a separate smoke.
+  const defaultGenerate = SourceProjectService.prototype.generate;
+  SourceProjectService.prototype.generate = function (
+    id,
+    page,
+    redraw,
+    recovered,
+  ) {
+    return defaultGenerate.call(
+      this,
+      id,
+      page,
+      redraw,
+      recovered,
+      "independent",
+    );
+  };
   const stopModels = registerModelIpc(models, () => win, projects),
     stop = registerWorkbenchIpc(db, projects, models, () => win);
   ipcMain.handle("app:info", () => ({
@@ -211,7 +228,9 @@ let server, debugWindow;
     platform: "darwin",
   }));
   await win.loadFile(join(appRoot, "dist/ui/index.html"));
-  const js = (s) => wc.executeJavaScript(s),
+  const js = (s) => wc.executeJavaScript(s).catch((error) => {
+    throw new Error(`Renderer evaluation failed: ${s}`, { cause: error });
+  }),
     click = (text) =>
       js(
         `(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(${JSON.stringify(text)})&&!b.disabled);if(!b)throw Error('Missing button');b.click()})()`,
@@ -372,9 +391,11 @@ let server, debugWindow;
   );
   await js("document.querySelector('.talk-compose').requestSubmit()");
   await wait(
-    () =>
-      js(
-        "document.querySelectorAll('.talk-message.assistant').length > 0 && !document.querySelector('.talk-compose button')?.textContent.includes('停止回复')",
+    async () =>
+      imageRequests.some(
+        (r) => r.prompt.includes("Produck Talk") && r.images.length === 1,
+      ) && await js(
+        "document.querySelectorAll('.talk-message.assistant').length > 0 && !Array.from(document.querySelectorAll('.talk-compose button')).some(button => button.textContent.includes('停止回复'))",
       ),
     "image-only talk reply",
   );
@@ -531,11 +552,10 @@ let server, debugWindow;
   await wait(
     () =>
       js(
-        "[...document.querySelectorAll('button')].some(b=>b.textContent==='人工确认通过'&&!b.disabled)",
+        "(()=>{const button=[...document.querySelectorAll('button')].find(b=>b.textContent==='人工确认通过'&&!b.disabled);if(!button)return false;button.click();return true})()",
       ),
     "manual approval available",
   );
-  await click("人工确认通过");
   await wait(
     async () =>
       (

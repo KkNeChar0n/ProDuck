@@ -705,9 +705,9 @@ export function Workbench({
           )}
           {selected && details?.sourceProject && (
             <section className="prototype-self-check" aria-label="原型自检">
-              {details.sourceProject.mode !== "independent" && (
+              {!details.sourceProject.sourceNative && (
                 <p className="muted">
-                  这是旧方式生成的页面。可在下方选择「按新方式重绘」，生成独立原型并保留原版本。
+                  这是之前生成的页面。有源码时可在下方选择「按新方式重绘」，直接保留原组件和样式，原版本仍保留。
                 </p>
               )}
               <strong>
@@ -764,15 +764,19 @@ export function Workbench({
               <small>当前验收页面</small>
               {details?.foundation && (
                 <small>
-                  {details.foundation.kind === "browser"
-                    ? "已复用浏览器页面外观"
-                    : details.foundation.kind === "source"
-                      ? "已复用源码页面外观"
-                      : "根据页面依据补画"}{" "}
+                  {details.foundation.kind === "source-native"
+                    ? "原组件与CSS直接渲染"
+                    : details.foundation.kind === "browser"
+                      ? "已复用浏览器页面外观"
+                      : details.foundation.kind === "source"
+                        ? "已复用源码页面外观"
+                        : "根据页面依据补画"}{" "}
                   ·{" "}
                   {details.foundation.nodes
                     ? `${details.foundation.nodes} 个结构节点`
-                    : "未取得可复用底稿"}
+                    : details.foundation.kind === "source-native"
+                      ? "前端临时数据"
+                      : "未取得可复用底稿"}
                 </small>
               )}
               {!!details?.foundation?.notes.length && (

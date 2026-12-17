@@ -126,10 +126,17 @@ export class ReferenceController {
   ) {
     const state = this.source.state(id),
       page = state.snapshot?.pages.find((p) => p.id === pageId);
+    const nativeSource =
+      !!page &&
+      !!state.snapshot?.files?.some(
+        (f) => f.path === page.file && f.path.endsWith(".vue"),
+      );
     if (
       !state.browserReference?.authorized ||
       !page ||
-      this.source.referenceFoundationAvailable(id, pageId)
+      (nativeSource
+        ? !!state.references?.[pageId]
+        : this.source.referenceFoundationAvailable(id, pageId))
     )
       return;
     if (this.active.has(id)) throw Error("当前版本正在浏览，请稍候");
@@ -181,7 +188,9 @@ export class ReferenceController {
         },
       });
       options.signal.throwIfAborted();
-      return visual ? await browser.visual(options.signal) : undefined;
+      return visual
+        ? await browser.visual(options.signal, !nativeSource)
+        : undefined;
     } finally {
       options.signal.removeEventListener("abort", stop);
       await browser?.disconnect();

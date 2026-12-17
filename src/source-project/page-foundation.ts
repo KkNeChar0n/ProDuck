@@ -6,7 +6,7 @@ export interface PageFoundation {
   notes: string[];
 }
 export interface FoundationOrigin {
-  kind: "browser" | "source" | "generated";
+  kind: "browser" | "source" | "source-native" | "generated";
   nodes: number;
   notes: string[];
 }
