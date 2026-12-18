@@ -48,10 +48,12 @@ export function canOpenReference(control: Omit<ReferenceControl, "id">) {
 export function sourceOnlyChosen(history: string) {
   try {
     const entries = JSON.parse(history);
-    const answer = Array.isArray(entries)
+    const rawAnswer = Array.isArray(entries)
       ? entries.at(-1)?.answer?.trim()
       : undefined;
-    if (typeof answer !== "string" || /[?？]|还是/.test(answer)) return false;
+    if (typeof rawAnswer !== "string" || /[?？]|还是/.test(rawAnswer))
+      return false;
+    const answer = rawAnswer.replace(/^确认[，,：:、\s]*/, "");
     return (
       /^(?:本页)?(?:仅|只)(?:按|依据|根据)(?:已导入的?|现有的?)?源码(?:节选)?(?:来)?(?:绘制|复刻|制作)/.test(
         answer,
@@ -136,7 +138,12 @@ export async function browseForReference(input: {
     }
     if (decision.action === "source") {
       if (!sourceOnlyChosen(input.answers))
-        throw Error("尚未选择仅按源码绘制，自动浏览不能跳过依据");
+        throw new ReferenceQuestion({
+          question: `还没找到「${input.page.title}」的可用页面，要先按已导入源码继续吗？`,
+          reason:
+            "浏览器参考尚未完成。按源码继续会使用模拟数据，未观察到的页面效果仍需你验收。",
+          options: ["本页仅按源码绘制", "继续查找网页入口"],
+        });
       return undefined;
     }
     if (decision.action === "ask")

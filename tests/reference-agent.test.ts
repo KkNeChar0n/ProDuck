@@ -103,6 +103,15 @@ test("missing targets pause and cancellation cannot return an observation", asyn
   await assert.rejects(
     browseForReference({
       ...base(),
+      decide: async () => JSON.stringify({ action: "source" }),
+    }),
+    (error: unknown) =>
+      error instanceof ReferenceQuestion &&
+      error.question.options.includes("本页仅按源码绘制"),
+  );
+  await assert.rejects(
+    browseForReference({
+      ...base(),
       decide: async () =>
         JSON.stringify({
           action: "ask",
@@ -150,6 +159,7 @@ test("read-only controls and route reconstruction support menus and hash routes"
 
 test("source-only bypass requires an explicit answer, not a question containing that option", () => {
   assert(sourceOnlyChosen(JSON.stringify([{ answer: "本页仅按源码绘制" }])));
+  assert(sourceOnlyChosen(JSON.stringify([{ answer: "确认仅依据源码绘制" }])));
   assert(
     !sourceOnlyChosen(
       JSON.stringify([{ question: "是否仅按源码绘制", answer: "继续浏览" }]),

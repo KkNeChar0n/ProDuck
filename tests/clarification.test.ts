@@ -366,6 +366,15 @@ test("choosing between source and browser versions is a product question, not a 
   assert.throws(() => f.service.pause(f.p.id, op, value), NeedsInputError);
   assert.equal(f.service.list(f.p.id)[0].status, "pending");
   assert(implementationQuestion({ question: "请提供缺失部分的源码" }));
+  assert.equal(
+    implementationQuestion({
+      question:
+        "能否提供一条可从应用管理进入「证书关联应用」的证书记录，或确认仅依据源码绘制该页面？",
+      options: ["提供可进入「证书关联应用」的证书记录", "确认仅依据源码绘制"],
+    }),
+    false,
+  );
+  assert(implementationQuestion({ question: "提供记录，或者提供该页源码" }));
 });
 
 test("missing business rules in source remain a legitimate product question", async () => {
