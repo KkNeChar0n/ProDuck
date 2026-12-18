@@ -1,6 +1,7 @@
 import {
   browseForReference,
   sourceOnlyChosen,
+  resolveReferenceAnswer,
 } from "../source-project/reference-agent.js";
 import { streamModel } from "../agent/model-client.js";
 import type { ModelService } from "../agent/model-service.js";
@@ -153,6 +154,29 @@ export class ReferenceController {
         options.progress("本页按你的选择仅依据源码绘制");
         return;
       }
+      const decide = async (prompt: string, image?: string) => {
+        const request = await this.models.request(id, prompt, options.signal);
+        request.maxTokens = 1800;
+        if (image && this.models.capabilities(id)?.image === "supported")
+          request.images = [{ mediaType: "image/png", base64: image }];
+        else if (image)
+          request.prompt += "\n本轮未发送截图，只能根据可见文字与布局判断。";
+        let text = "";
+        for await (const chunk of this.stream(request)) {
+          options.signal.throwIfAborted();
+          text += chunk;
+          if (text.length > 16000) throw Error("自动浏览决策过长，请重试");
+        }
+        return text;
+      };
+      options.progress("正在理解你对当前页面的回答");
+      if (
+        (await resolveReferenceAnswer(options.answers, decide)) === "source"
+      ) {
+        options.signal.throwIfAborted();
+        options.progress("按你的说明使用源码和模拟交互继续，不再查找这个网页");
+        return;
+      }
       options.progress("正在连接已授权的参考 Chrome");
       browser = (await this.entry(id, options.signal)).browser;
       options.signal.throwIfAborted();
@@ -171,21 +195,7 @@ export class ReferenceController {
         observe: () => browser!.observe(options.signal),
         navigate: (url) => browser!.navigate(url, options.signal),
         click: (target) => browser!.clickReference(target, options.signal),
-        decide: async (prompt, image) => {
-          const request = await this.models.request(id, prompt, options.signal);
-          request.maxTokens = 1800;
-          if (this.models.capabilities(id)?.image === "supported")
-            request.images = [{ mediaType: "image/png", base64: image }];
-          else
-            request.prompt += "\n本轮未发送截图，只能根据可见文字与布局判断。";
-          let text = "";
-          for await (const chunk of this.stream(request)) {
-            options.signal.throwIfAborted();
-            text += chunk;
-            if (text.length > 16000) throw Error("自动浏览决策过长，请重试");
-          }
-          return text;
-        },
+        decide,
       });
       options.signal.throwIfAborted();
       return visual

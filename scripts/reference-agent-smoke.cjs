@@ -74,6 +74,11 @@ app.on("window-all-closed", () => {});
   };
   let decisionCount = 0;
   const stream = async function* (request) {
+    if (request.prompt.startsWith("PRODUCK_REFERENCE_ANSWER")) {
+      const entries = JSON.parse(request.prompt.split("问答记录：")[1]);
+      yield JSON.stringify({ choice: "source", quote: entries.at(-1).answer });
+      return;
+    }
     decisionCount++;
     const prompt = request.prompt;
     const current = JSON.parse(
@@ -168,6 +173,23 @@ app.on("window-all-closed", () => {});
       ...options(),
       answers: JSON.stringify([{ answer: "本页仅按源码绘制" }]),
     });
+    assert.equal(captures, 2);
+    const beforeFreeform = decisionCount;
+    await controller.prepare("fixture", "list", {
+      ...options(),
+      answers: JSON.stringify([
+        {
+          question: "还没找到页面，按源码继续吗？",
+          answer:
+            "这个是外部邮件，无需理会，在页面上放一个模拟确认通过按钮来推进。",
+        },
+      ]),
+    });
+    assert.equal(
+      decisionCount,
+      beforeFreeform,
+      "free-form answer must resolve before browsing or repeating the question",
+    );
     assert.equal(captures, 2);
     await controller.authorize("fixture", false);
     await controller.prepare("fixture", "list", options());

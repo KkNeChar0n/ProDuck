@@ -6,6 +6,7 @@ import {
   ReferenceQuestion,
   referenceTargetUrl,
   sourceOnlyChosen,
+  resolveReferenceAnswer,
   type ReferenceObservation,
 } from "../src/source-project/reference-agent.js";
 
@@ -45,6 +46,39 @@ const base = () => ({
   observe: async () => observation("记录列表"),
   click: async (_id: number) => {},
   navigate: async (_url: string) => {},
+});
+test("free-form simulation requirements are interpreted from full answers, without exact option text", async () => {
+  const answer =
+    "我都说了没有这个页面，你在原型上随便找个地方放一个按钮「模拟确认通过」，点击后推进状态。";
+  const history = JSON.stringify([
+    {
+      question: "是否按源码继续？",
+      answer: "仅依据源码和模拟数据绘制确认页及反馈状态",
+    },
+    { question: "要先按源码继续吗？", answer },
+  ]);
+  assert.equal(
+    await resolveReferenceAnswer(history, async (prompt) => {
+      assert(prompt.includes(answer));
+      assert(prompt.includes("仅依据源码和模拟数据"));
+      return JSON.stringify({ choice: "source", quote: answer });
+    }),
+    "source",
+  );
+  assert.equal(
+    await resolveReferenceAnswer(
+      JSON.stringify([{ answer: "我已登录，继续自动浏览" }]),
+      async () =>
+        JSON.stringify({ choice: "browser", quote: "我已登录，继续自动浏览" }),
+    ),
+    "browser",
+  );
+  await assert.rejects(
+    resolveReferenceAnswer(history, async () =>
+      JSON.stringify({ choice: "source", quote: "虚构回答" }),
+    ),
+    /未能处理/,
+  );
 });
 test("agent opens a form before saving evidence, using source relationships and visible controls", async () => {
   let opened = false,
