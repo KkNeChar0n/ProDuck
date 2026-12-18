@@ -48,9 +48,14 @@ export function canOpenReference(control: Omit<ReferenceControl, "id">) {
 export function sourceOnlyChosen(history: string) {
   try {
     const entries = JSON.parse(history);
+    const answer = Array.isArray(entries)
+      ? entries.at(-1)?.answer?.trim()
+      : undefined;
+    if (typeof answer !== "string" || /[?？]|还是/.test(answer)) return false;
     return (
-      Array.isArray(entries) &&
-      entries.at(-1)?.answer?.trim() === "本页仅按源码绘制"
+      /^(?:本页)?(?:仅|只)(?:按|依据|根据)(?:已导入的?|现有的?)?源码(?:节选)?(?:来)?(?:绘制|复刻|制作)/.test(
+        answer,
+      ) || /^(?:本页)?以(?:已导入的?|现有的?)?源码(?:节选)?为准/.test(answer)
     );
   } catch {
     return false;

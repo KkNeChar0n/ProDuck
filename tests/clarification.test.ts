@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openProjectDatabase } from "../src/projects/storage.js";
 import { ProjectRepository } from "./fixtures/legacy-projects.js";
+import { implementationQuestion } from "../src/clarification/policy.js";
 import {
   ClarificationService,
   NeedsInputError,
@@ -348,6 +349,23 @@ test("browser-reference choices do not become a request to supply source", () =>
     NeedsInputError,
   );
   assert.equal(f.service.list(f.p.id)[0].status, "pending");
+});
+
+test("choosing between source and browser versions is a product question, not a source request", () => {
+  const value = {
+    blocking: true,
+    question:
+      "当前路由显示的是拖拽画布版，而源码节选描述的是分步版。请确认原型应以哪一版为准？",
+    options: [
+      "以当前路由可见的拖拽画布版为准",
+      "仅依据源码节选绘制带流程模板区块的分步版",
+    ],
+  };
+  assert.equal(implementationQuestion(value), false);
+  const f = fixture([]);
+  assert.throws(() => f.service.pause(f.p.id, op, value), NeedsInputError);
+  assert.equal(f.service.list(f.p.id)[0].status, "pending");
+  assert(implementationQuestion({ question: "请提供缺失部分的源码" }));
 });
 
 test("missing business rules in source remain a legitimate product question", async () => {

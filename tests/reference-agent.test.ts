@@ -156,4 +156,32 @@ test("source-only bypass requires an explicit answer, not a question containing 
     ),
   );
   assert(!sourceOnlyChosen(JSON.stringify([{ answer: "不要仅按源码绘制" }])));
+  assert(
+    sourceOnlyChosen(
+      JSON.stringify([
+        {
+          answer:
+            "仅依据源码绘制分步表单，包含流程模板回填、加载失败重试及产品与未关联订单互斥切换",
+        },
+      ]),
+    ),
+  );
+  assert(
+    sourceOnlyChosen(
+      JSON.stringify([{ answer: "仅依据源码节选绘制带流程模板区块的分步版" }]),
+    ),
+  );
+  assert(
+    !sourceOnlyChosen(
+      JSON.stringify([{ answer: "仅依据源码绘制还是继续浏览？" }]),
+    ),
+  );
+  assert(
+    !sourceOnlyChosen(
+      JSON.stringify([
+        { answer: "仅依据源码绘制" },
+        { answer: "以当前网页为准" },
+      ]),
+    ),
+  );
 });

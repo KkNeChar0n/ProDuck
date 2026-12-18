@@ -8,12 +8,13 @@ export function implementationQuestion(value: any): boolean {
   // are legitimate browser-reference options, not a request to supply source.
   return fields.some(
     (text) =>
-      /提供|解释|确认|给出|补充|上传|贴出|填写|告诉|发送|哪个|如何|对应/.test(
+      /(?:提供|解释|给出|补充|上传|贴出|发送).{0,30}源码/.test(text) ||
+      (/提供|解释|确认|给出|补充|上传|贴出|填写|告诉|发送|哪个|如何|对应/.test(
         text,
       ) &&
-      /接口文档|接口定义|接口地址|请求参数|请求路径|响应结构|响应格式|响应字段|返回.{0,6}JSON|后端方法|函数定义|源码|代码片段|实现片段|渲染片段|列键|字段和值|数据契约|状态映射|会话格式|\.vue\b|\b(?:rows|canPay|refresh)\b|API\s*token|App\s*Secret|AccessKey|HTTP.{0,8}(?:请求|响应)/i.test(
-        text,
-      ),
+        /接口文档|接口定义|接口地址|请求参数|请求路径|响应结构|响应格式|响应字段|返回.{0,6}JSON|后端方法|函数定义|代码片段|实现片段|渲染片段|列键|字段和值|数据契约|状态映射|会话格式|\.vue\b|\b(?:rows|canPay|refresh)\b|API\s*token|App\s*Secret|AccessKey|HTTP.{0,8}(?:请求|响应)/i.test(
+          text,
+        )),
   );
 }
 export function deferredImplementation(value: any, action?: string): boolean {
