@@ -24,6 +24,41 @@ function fixture(replies: unknown[]) {
   return { service, p, other, projects, models, stream };
 }
 const op = { kind: "agent" as const, runId: "run" };
+test("legacy answer rebinding preserves history and releases the matching resumed source task", () => {
+  const f = fixture([]);
+  const sourceOp = {
+    kind: "source" as const,
+    action: "understand" as const,
+    snapshotId: "snapshot",
+    pageId: "page",
+    fingerprint: "old",
+  };
+  assert.throws(
+    () =>
+      f.service.pause(f.p.id, sourceOp, {
+        blocking: true,
+        question: "怎么推进？",
+        reason: "页面缺失",
+        options: ["本地模拟"],
+      }),
+    NeedsInputError,
+  );
+  const record = f.service.list(f.p.id)[0];
+  f.service.answer(f.p.id, record.id, record.question!.id, {
+    text: "放一个模拟确认通过按钮",
+  });
+  f.service.fail(f.p.id, record.id, "旧问题失效");
+  const next = f.service.rebindSourceFingerprint(f.p.id, record.id, "new");
+  assert.equal(next.history[0].answer, "放一个模拟确认通过按钮");
+  assert.doesNotThrow(() =>
+    f.service.assertAvailable(f.p.id, { ...sourceOp, fingerprint: "new" }),
+  );
+  assert(
+    f.service
+      .history(f.p.id, { ...sourceOp, fingerprint: "new" })
+      .includes("模拟确认通过"),
+  );
+});
 const question = {
   status: "needs_input",
   question: "哪种范围？",

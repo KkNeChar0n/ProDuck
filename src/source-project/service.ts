@@ -154,6 +154,44 @@ export class SourceProjectService {
   fingerprint(id: string) {
     return this.stateFingerprint(this.state(id));
   }
+  matchesOperation(
+    id: string,
+    operation: Extract<ClarificationOperation, { kind: "source" }>,
+  ) {
+    const state = this.state(id);
+    if (state.snapshot?.id !== operation.snapshotId) return false;
+    if (this.stateFingerprint(state) === operation.fingerprint) return true;
+    // Compatibility with older records which included auto-captured browser
+    // evidence in the fingerprint. All actual project inputs must still match.
+    const legacy = (references: State["references"]) =>
+      digest(
+        JSON.stringify({
+          snapshot: state.snapshot,
+          candidates: state.candidates,
+          memory: state.memory,
+          approvedMemoryHash: state.approvedMemoryHash,
+          knowledge: state.knowledge,
+          references,
+        }),
+      );
+    if (legacy(state.references) === operation.fingerprint) return true;
+    const pageId = operation.pageId;
+    if (
+      !pageId ||
+      state.task?.pageId !== pageId ||
+      state.task.action !== operation.action ||
+      !state.references?.[pageId] ||
+      state.references[pageId].capturedAt < state.task.startedAt
+    )
+      return false;
+    const references = { ...state.references };
+    delete references[pageId];
+    return (
+      legacy(references) === operation.fingerprint ||
+      (!Object.keys(references).length &&
+        legacy(undefined) === operation.fingerprint)
+    );
+  }
   private stateFingerprint(state: State) {
     return digest(
       JSON.stringify({
@@ -162,7 +200,6 @@ export class SourceProjectService {
         memory: state.memory,
         approvedMemoryHash: state.approvedMemoryHash,
         knowledge: state.knowledge,
-        references: state.references,
       }),
     );
   }

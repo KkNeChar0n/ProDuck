@@ -386,12 +386,15 @@ export function registerWorkbenchIpc(
             clarifications.fail(id, record.id, next.task.message);
           return next;
         }
-        if (
-          sourceProject.state(id).snapshot?.id !== op.snapshotId ||
-          sourceProject.fingerprint(id) !== op.fingerprint
-        )
+        if (!sourceProject.matchesOperation(id, op))
           throw new Error(
             "页面或产品理解已变化，旧问题不能直接恢复；请取消旧问询并重新提交要求。",
+          );
+        if (sourceProject.fingerprint(id) !== op.fingerprint)
+          clarifications.rebindSourceFingerprint(
+            id,
+            record.id,
+            sourceProject.fingerprint(id),
           );
         if (op.action === "understand") return sourceProject.understand(id);
         if (op.action === "generate") {

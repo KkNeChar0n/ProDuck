@@ -389,6 +389,18 @@ export class ClarificationService {
     delete record.error;
     this.save(record);
   }
+  rebindSourceFingerprint(id: string, recordId: string, fingerprint: string) {
+    const record = this.get(id, recordId);
+    if (
+      record.operation.kind !== "source" ||
+      !["answered", "failed"].includes(record.status)
+    )
+      throw Error("当前问询不能恢复");
+    record.operation = { ...record.operation, fingerprint };
+    record.key = this.key(record.operation);
+    this.save(record);
+    return record;
+  }
   cancel(id: string, recordId: string) {
     const r = this.get(id, recordId);
     if (r.status === "checking")
