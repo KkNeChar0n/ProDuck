@@ -412,6 +412,45 @@ test("choosing between source and browser versions is a product question, not a 
   assert(implementationQuestion({ question: "提供记录，或者提供该页源码" }));
 });
 
+test("already supplied source is a reference, while fresh requests for implementation remain blocked", () => {
+  const questions = [
+    "打开 /register 后仍显示仪表盘，未能看到创建账户页面。是否仅依据提供的源码绘制注册页原型？",
+    "是否同意仅依据提供的 RegisterView 源码绘制注册页，并将返回做成本地原型交互？",
+    "是否仅依据已提供的源码绘制原型，还是补充注册页截图？",
+    "仅依据你已经提供过的源码绘制，可以吗？",
+    "使用此前上传的源码继续，是否同意？",
+  ];
+  for (const question of questions) {
+    assert.equal(implementationQuestion({ question }), false, question);
+    const f = fixture([]);
+    const sourceOp = {
+      kind: "source" as const,
+      action: "understand" as const,
+      snapshotId: "snapshot",
+      pageId: "register",
+      fingerprint: "fixture",
+    };
+    assert.throws(
+      () =>
+        f.service.pause(f.p.id, sourceOp, {
+          blocking: true,
+          question,
+          reason: "线上未显示注册页",
+          options: ["仅依据源码绘制原型", "补充截图"],
+        }),
+      NeedsInputError,
+    );
+    assert.equal(f.service.list(f.p.id)[0].question?.question, question);
+  }
+  for (const question of [
+    "请提供注册页源码",
+    "请上传缺失的源码",
+    "请补充已提供的源码缺少的接口定义",
+    "已有源码但请提供返回数据契约",
+  ])
+    assert(implementationQuestion({ question }), question);
+});
+
 test("missing business rules in source remain a legitimate product question", async () => {
   const f = fixture([
     {
