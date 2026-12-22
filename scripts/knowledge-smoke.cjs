@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog } = require("electron");
 const {
   mkdtempSync,
   mkdirSync,
@@ -228,9 +228,10 @@ let server, debugWindow;
     platform: "darwin",
   }));
   await win.loadFile(join(appRoot, "dist/ui/index.html"));
-  const js = (s) => wc.executeJavaScript(s).catch((error) => {
-    throw new Error(`Renderer evaluation failed: ${s}`, { cause: error });
-  }),
+  const js = (s) =>
+      wc.executeJavaScript(s).catch((error) => {
+        throw new Error(`Renderer evaluation failed: ${s}`, { cause: error });
+      }),
     click = (text) =>
       js(
         `(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(${JSON.stringify(text)})&&!b.disabled);if(!b)throw Error('Missing button');b.click()})()`,
@@ -394,9 +395,10 @@ let server, debugWindow;
     async () =>
       imageRequests.some(
         (r) => r.prompt.includes("Produck Talk") && r.images.length === 1,
-      ) && await js(
+      ) &&
+      (await js(
         "document.querySelectorAll('.talk-message.assistant').length > 0 && !Array.from(document.querySelectorAll('.talk-compose button')).some(button => button.textContent.includes('停止回复'))",
-      ),
+      )),
     "image-only talk reply",
   );
   assert(
@@ -578,6 +580,74 @@ let server, debugWindow;
   );
   console.log(
     "PASS manual approval UI: explicit click bypasses failed check, preserves original evidence and audit record",
+  );
+  const beforeRestart = await read();
+  const beforeVersions = await js(
+    `window.produck.workbench.versions(${JSON.stringify(id)})`,
+  );
+  const originalDialog = dialog.showMessageBox;
+  let restartResponse = 0,
+    restartDialogs = 0;
+  dialog.showMessageBox = async (_win, options) => {
+    assert.equal(options.title, "重新绘制全部页面");
+    assert.equal(options.defaultId, 0);
+    assert.equal(options.cancelId, 0);
+    restartDialogs++;
+    return { response: restartResponse };
+  };
+  await click("重新绘制全部页面");
+  await wait(() => restartDialogs === 1, "restart confirmation cancelled");
+  assert.deepEqual((await read()).candidates, beforeRestart.candidates);
+  await wait(
+    () =>
+      js(
+        "[...document.querySelectorAll('button')].some(b=>b.textContent==='重新绘制全部页面'&&!b.disabled)",
+      ),
+    "restart ready",
+  );
+  restartResponse = 1;
+  await click("重新绘制全部页面");
+  await wait(
+    async () => Object.keys((await read()).candidates).length === 0,
+    "restart clears active drawing queue",
+  );
+  const restarted = await read();
+  assert.deepEqual(restarted.knowledge, beforeRestart.knowledge);
+  assert.equal(restarted.approvedMemoryHash, beforeRestart.approvedMemoryHash);
+  assert.equal(restarted.task, undefined);
+  assert.deepEqual(
+    await js(`window.produck.workbench.versions(${JSON.stringify(id)})`),
+    beforeVersions,
+  );
+  assert(restarted.archivedPrototypeIds.includes(editedId));
+  await wait(
+    () =>
+      js(
+        "[...document.querySelectorAll('.page-task-actions button')].some(b=>b.textContent==='制作独立原型'&&!b.disabled)",
+      ),
+    "first page available after restart",
+  );
+  assert.equal(
+    await js("document.querySelector('.source-version-tools select').value"),
+    "",
+  );
+  await js(
+    `(()=>{const e=document.querySelector('.source-version-tools select');e.value=${JSON.stringify(editedId)};e.dispatchEvent(new Event('change',{bubbles:true}))})()`,
+  );
+  await wait(
+    () =>
+      js(
+        "document.querySelector('.source-version-tools summary')?.textContent.includes('历史记录可查看')",
+      ),
+    "archived prototype is history",
+  );
+  await wait(
+    () => js("!!document.querySelector('.prototype-self-check')"),
+    "archived prototype finished loading",
+  );
+  dialog.showMessageBox = originalDialog;
+  console.log(
+    "PASS restart drawing UI: native cancel unchanged, confirmed reset preserves approved knowledge/source/history, clears current queue, first page available, old prototypes marked historical",
   );
   await wc.loadURL("about:blank");
   stopModels();

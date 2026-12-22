@@ -403,6 +403,40 @@ export class SourceProjectService {
       }
     }
   }
+  restartDrawing(id: string) {
+    requirePhase(this.projects.context(id).workspace, ["understand"]);
+    if (this.running.has(id)) throw Error("请先停止当前任务，再重新绘制");
+    const state = this.state(id);
+    if (
+      !state.snapshot ||
+      !state.approvedMemoryHash ||
+      state.approvedMemoryHash !== digest(state.memory)
+    )
+      throw Error("请先审核最新的产品理解，再重新绘制");
+    const records =
+      this.clarifications
+        ?.list(id)
+        .filter(
+          (r) =>
+            r.operation.kind === "source" &&
+            r.operation.snapshotId === state.snapshot!.id &&
+            r.operation.action !== "understand" &&
+            !["complete", "cancelled"].includes(r.status),
+        ) ?? [];
+    if (records.some((r) => r.status === "checking"))
+      throw Error("请先等待当前需求检查结束");
+    for (const record of records) this.clarifications!.cancel(id, record.id);
+    state.archivedPrototypeIds = [
+      ...new Set([
+        ...(state.archivedPrototypeIds ?? []),
+        ...this.versions.list(id).map((v) => v.id),
+      ]),
+    ];
+    state.candidates = {};
+    delete state.task;
+    this.save(id, state);
+    return state;
+  }
   async close() {
     for (const c of this.running.values()) c.abort();
     await Promise.allSettled([...this.pending]);
@@ -1066,12 +1100,17 @@ export class SourceProjectService {
           );
         for (const [other, vid] of Object.entries(state.candidates))
           if (
+            !state.candidates[pageId] &&
             other !== pageId &&
+            snapshot.pages.findIndex((p) => p.id === other) <
+              snapshot.pages.findIndex((p) => p.id === pageId) &&
             snapshot.pages.find((p) => p.id === other)?.moduleId !==
               page.moduleId &&
             !this.versions.list(id).find((v) => v.id === vid)?.approved
           )
-            throw Error("请先通过上一模块的页面");
+            throw Error(
+              `请先验收「${snapshot.pages.find((p) => p.id === other)?.title ?? "上一模块页面"}」，再制作新模块。已有页面仍可重新绘制。`,
+            );
         if (this.referencePreparation) {
           try {
             const visual = await this.referencePreparation(id, pageId, {

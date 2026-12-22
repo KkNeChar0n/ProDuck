@@ -94,9 +94,10 @@ export function Workbench({
     selected,
   );
   const historical =
-    !!details?.sourceProject &&
-    !!state?.snapshot &&
-    details.sourceProject.snapshotId !== state.snapshot.id;
+    !!state?.archivedPrototypeIds?.includes(selected) ||
+    (!!details?.sourceProject &&
+      !!state?.snapshot &&
+      details.sourceProject.snapshotId !== state.snapshot.id);
   const selfCheckReason =
     lockReason ||
     (historical
@@ -685,6 +686,38 @@ export function Workbench({
       {["draw", "iterate"].includes(step) && (
         <>
           <h3>{step === "iterate" ? "正式迭代 · 原型修改" : "逐页制作"}</h3>
+          {step === "draw" && workflow.phase === "understand" && (
+            <>
+              <button
+                disabled={
+                  busy ||
+                  running ||
+                  !state?.approvedMemoryHash ||
+                  !Object.keys(state?.candidates ?? {}).length
+                }
+                onClick={() =>
+                  void perform(async () => {
+                    if (
+                      await desktop().sourceProject.restartDrawing(projectId)
+                    ) {
+                      setSelected("");
+                      setPicks([]);
+                      setPicking(false);
+                      await refresh();
+                    }
+                  })
+                }
+              >
+                重新绘制全部页面
+              </button>
+              {!!state?.archivedPrototypeIds?.length &&
+                !Object.keys(state.candidates).length && (
+                  <p role="status">
+                    已保留最新产品理解，请从第一页点击「制作独立原型」。旧原型可在「原型版本」中查看。
+                  </p>
+                )}
+            </>
+          )}
           {step === "draw" && (
             <ReferencePanel
               projectId={projectId}
@@ -1041,6 +1074,7 @@ export function Workbench({
               <option value="">选择历史原型查看</option>
               {versions.map((v, i) => (
                 <option key={v.id} value={v.id}>
+                  {state?.archivedPrototypeIds?.includes(v.id) ? "历史 · " : ""}
                   {versions.length - i} · {v.approved ? "已通过" : "候选"} ·{" "}
                   {new Date(v.createdAt).toLocaleTimeString()}
                 </option>
@@ -1049,13 +1083,13 @@ export function Workbench({
           </label>
           <div className="source-actions">
             <button
-              disabled={!ready || busy}
+              disabled={!selected || !ready || busy}
               onClick={() => void perform(togglePicker)}
             >
               {picking ? "结束拾取" : "拾取元素"}
             </button>
             <button
-              disabled={busy || running}
+              disabled={!selected || busy || running}
               onClick={() =>
                 void perform(async () => {
                   await desktop().workbench.restore(projectId, selected);
@@ -1066,12 +1100,14 @@ export function Workbench({
               从此版恢复
             </button>
           </div>
-          <PrototypeChecks
-            key={selected}
-            projectId={projectId}
-            versionId={selected}
-            onChange={() => void refresh()}
-          />
+          {selected && (
+            <PrototypeChecks
+              key={selected}
+              projectId={projectId}
+              versionId={selected}
+              onChange={() => void refresh()}
+            />
+          )}
           {details && (
             <p className="muted">
               {details.sourceProject?.file}

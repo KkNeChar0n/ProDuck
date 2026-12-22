@@ -171,6 +171,25 @@ export function registerWorkbenchIpc(
       return true;
     },
   );
+  ipcMain.handle("source-project:restart-drawing", async (e, id: string) => {
+    trusted(e, id);
+    const win = getWindow();
+    if (!win) throw Error("窗口尚未就绪");
+    const result = await dialog.showMessageBox(win, {
+      type: "question",
+      title: "重新绘制全部页面",
+      message: "保留最新产品理解，从第一页重新绘制？",
+      detail:
+        "已审核的产品理解、源码、浏览器参考和已删除页面的选择均保留。已有原型及审批记录保留在历史中；当前绘制队列清空，旧的绘制问询停止。之后按顺序逐页制作和验收。",
+      buttons: ["取消", "重新开始绘制"],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (result.response !== 1) return false;
+    sourceProject.restartDrawing(id);
+    return true;
+  });
   ipcMain.handle(
     "source-project:open-reference",
     (e, id: string, url: string) => {

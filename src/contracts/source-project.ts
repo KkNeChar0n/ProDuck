@@ -53,6 +53,7 @@ export interface SourceProjectState {
     startedAt: string;
   };
   candidates: Record<string, string>;
+  archivedPrototypeIds?: string[];
   deletedPageIds?: string[];
   deletedPages?: SourcePage[];
 }
@@ -69,6 +70,7 @@ export interface SourceProjectBridge {
     navigate?: boolean,
   ): Promise<SourceProjectState>;
   deletePage(id: string, pageId: string): Promise<boolean>;
+  restartDrawing(id: string): Promise<boolean>;
   import(id: string, path?: string): Promise<SourceProjectState | null>;
   understand(id: string): Promise<SourceProjectState>;
   prepareKnowledge(id: string): Promise<SourceProjectState>;

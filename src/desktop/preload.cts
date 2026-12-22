@@ -100,6 +100,8 @@ contextBridge.exposeInMainWorld(
         ),
       deletePage: (id: string, pageId: string) =>
         ipcRenderer.invoke("source-project:delete-page", id, pageId),
+      restartDrawing: (id: string) =>
+        ipcRenderer.invoke("source-project:restart-drawing", id),
       validate: (id: string, versionId: string) =>
         ipcRenderer.invoke("source-project:validate", id, versionId),
       state: (id: string) => ipcRenderer.invoke("source-project:state", id),
