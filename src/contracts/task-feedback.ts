@@ -1,9 +1,18 @@
 import { validationErrorIssues } from "./validation-feedback.js";
 /** Keep diagnostics available without asking a product manager to interpret them. */
 export function taskFeedback(error: string) {
+  if (/^自检发现问题，正在自动修复/.test(error)) return error.split("：")[0];
   const issues = validationErrorIssues(error);
   if (issues.length)
-    return issues.map((issue) => `${issue.scene}：${issue.reason}`).join("\n");
+    return (
+      issues
+        .slice(0, 2)
+        .map((issue) => `${issue.scene}：${issue.reason}`)
+        .join("\n") +
+      (issues.length > 2
+        ? `\n另有 ${issues.length - 2} 项未确认，请查看下方「原型自检」中的场景清单。`
+        : "")
+    );
   if (/自检未通过|自检不通过|失败候选|修复未应用|精确补丁/.test(error))
     return "页面草稿已保留，部分操作还没通过自动检查。你可以先体验并提出修改意见，也可以让 agent 继续修复。";
   if (/执行预算|上下文/.test(error))

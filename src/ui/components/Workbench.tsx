@@ -379,7 +379,7 @@ export function Workbench({
       )}
       {error && (
         <p className="error" role="alert">
-          {error}
+          {taskFeedback(error)}
         </p>
       )}
       {["draw", "iterate"].includes(step) && runtimeIssue && (
@@ -431,10 +431,9 @@ export function Workbench({
                   ? runtimeIssue
                     ? "生成完成，但页面运行失败，请先处理上方错误。"
                     : "请确认页面可正常操作后再通过审核。"
-                  : state.task.retryBlocked ||
-                    (state.task.state === "failed"
-                      ? taskFeedback(state.task.message)
-                      : state.task.message)}
+                  : (state.task.retryBlocked &&
+                      taskFeedback(state.task.retryBlocked)) ||
+                    taskFeedback(state.task.message)}
             </p>
             {running && (
               <small>
