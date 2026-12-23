@@ -149,6 +149,9 @@ export function AgentPanel({
             : undefined,
           images,
         );
+        // The workbench polls independently. Its later switch to our own result
+        // must not erase a new draft typed/pasted after this request completes.
+        draftVersion.current = version.id;
         setMessages((items) =>
           items.map((m) =>
             m.id === requestId
