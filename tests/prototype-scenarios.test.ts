@@ -125,3 +125,31 @@ test("flow accepts select and check with outcomes but rejects unverified actions
     /实际点击、选择或勾选/,
   );
 });
+
+test("reset assertions preserve explicit empty values but reject missing expectations", () => {
+  const scenario = (action: string, value: unknown) => [
+    {
+      name: "重置搜索框",
+      purpose: "data",
+      steps: [{ action, selector: "#search", value }],
+    },
+  ];
+  for (const value of ["", "   ", "预发布网关"]) {
+    assert.equal(
+      parseScenarios(scenario("expect-value", value))[0].steps[0].value,
+      value,
+    );
+  }
+  for (const value of [undefined, null, 0, false, "x".repeat(2001)]) {
+    assert.throws(
+      () => parseScenarios(scenario("expect-value", value)),
+      /示例值或预期结果/,
+    );
+  }
+  for (const action of ["select", "expect-text", "expect-route"]) {
+    assert.throws(
+      () => parseScenarios(scenario(action, "")),
+      /示例值或预期结果/,
+    );
+  }
+});

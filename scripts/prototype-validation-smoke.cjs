@@ -193,6 +193,39 @@ app.on("window-all-closed", () => {});
   );
   assert.equal(scenariosPassed.scenarioCount, 4);
   const { parseScenarios } = await load("contracts/prototype-scenarios.js");
+  const resetHtml = `<html><body><div id="app"><input id="search" value="预发布网关"><button id="reset">重置</button></div><script>window.__produckMounted=true;document.getElementById('reset').onclick=()=>document.getElementById('search').value='';</script></body></html>`;
+  const resetPlan = parseScenarios([
+    {
+      name: "初始查询条件",
+      purpose: "data",
+      steps: [
+        { action: "expect-value", selector: "#search", value: "预发布网关" },
+      ],
+    },
+    {
+      name: "重置清空搜索框",
+      purpose: "flow",
+      steps: [
+        { action: "click", selector: "#reset" },
+        { action: "expect-value", selector: "#search", value: "" },
+      ],
+    },
+  ]);
+  const resetPassed = await validatePrototype(
+    resetHtml,
+    new AbortController().signal,
+    resetPlan,
+  );
+  assert.equal(resetPassed.status, "passed", JSON.stringify(resetPassed));
+  const resetBroken = await validatePrototype(
+    resetHtml.replace(".value='';", ".value='未清空';"),
+    new AbortController().signal,
+    resetPlan,
+  );
+  assert.equal(resetBroken.status, "failed", JSON.stringify(resetBroken));
+  console.log(
+    "PASS empty-value reset assertion accepts cleared input and rejects broken reset",
+  );
   const controlsHtml = `<html><body><div id="app"><h1>成员演示</h1><p id="seed">示例成员</p><select id="size"><option value="10" disabled>10</option><option value="20">20</option></select><p id="size-result">每页10条</p><input id="enabled" type="checkbox"><p id="enabled-result">已停用</p><button id="save">保存</button><p id="saved-state">未保存</p></div><script>window.__produckMounted=true;document.getElementById('save').onclick=()=>document.getElementById('saved-state').textContent=document.getElementById('size-result').textContent+'/'+document.getElementById('enabled-result').textContent;document.getElementById('size').onchange=e=>document.getElementById('size-result').textContent='每页'+e.target.value+'条';document.getElementById('enabled').onchange=e=>document.getElementById('enabled-result').textContent=e.target.checked?'已启用':'已停用';</script></body></html>`;
   const controlsPlan = parseScenarios([
     {
