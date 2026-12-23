@@ -442,6 +442,24 @@ export function AgentPanel({
             prototypeId: prototypeContext?.versionId,
             stage: workflowStep,
           }}
+          onUse={
+            prototypeContext && ["draw", "iterate"].includes(workflowStep || "")
+              ? (message) => {
+                  const next = [
+                    prompt,
+                    `我选定的讨论内容（记录 ${message.id}）：\n${message.text}`,
+                  ]
+                    .filter(Boolean)
+                    .join("\n\n");
+                  if (next.length > 3000) return false;
+                  setPrompt(next);
+                  setFeedback(
+                    "讨论内容已放入输入框，请确认后提交；尚未执行修改。",
+                  );
+                  return true;
+                }
+              : undefined
+          }
           onClose={() => setTalkOpen(false)}
         />
       )}

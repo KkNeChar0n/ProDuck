@@ -60,6 +60,7 @@ try {
     "demo-data-smoke.cjs",
     "independent-prototype-smoke.cjs",
     "reference-agent-smoke.cjs",
+    "reference-harness-smoke.cjs",
     "deletion-startup-smoke.cjs",
     "knowledge-smoke.cjs",
     "foundation-smoke.cjs",
@@ -113,6 +114,10 @@ try {
   run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
   run(join(bundle, "Contents/MacOS/Electron"), [], { cwd: work, env });
   pkg.main = "scripts/deletion-startup-smoke.cjs";
+  writeFileSync(packagePath, JSON.stringify(pkg));
+  run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
+  run(join(bundle, "Contents/MacOS/Electron"), [], { cwd: work, env });
+  pkg.main = "scripts/reference-harness-smoke.cjs";
   writeFileSync(packagePath, JSON.stringify(pkg));
   run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
   run(join(bundle, "Contents/MacOS/Electron"), [], { cwd: work, env });

@@ -29,5 +29,5 @@ export function reviewSections(pages: SourcePage[], approved: Set<string>) {
       title: done ? "已通过" : "待处理",
       groups: pageGroups(pages.filter((p) => approved.has(p.id) === done)),
     }))
-    .filter((section) => section.groups.length);
+    .filter((section) => !section.approved || section.groups.length);
 }

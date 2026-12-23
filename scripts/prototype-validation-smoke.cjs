@@ -372,6 +372,26 @@ app.on("window-all-closed", () => {});
     "empty initial list is not usable demonstration data",
   );
   assert(empty.errors.some((e) => e.includes("演示记录")));
+  const intentionalEmpty = await validatePrototype(
+    '<!doctype html><html><body><div id="app"><h1>待处理记录</h1><p id="empty">暂无记录</p><table><tbody></tbody></table></div><script>window.__produckMounted=true;</script></body></html>',
+    new AbortController().signal,
+    [
+      {
+        name: "明确空态",
+        purpose: "data",
+        initialData: "empty",
+        steps: [
+          { action: "expect-hidden", selector: "tbody tr" },
+          { action: "expect-text", selector: "#empty", value: "暂无记录" },
+        ],
+      },
+    ],
+  );
+  assert.equal(
+    intentionalEmpty.status,
+    "passed",
+    JSON.stringify(intentionalEmpty),
+  );
   const toastOnly = await validatePrototype(
     scenarioHtml.replace(
       "rows.appendChild(row);",

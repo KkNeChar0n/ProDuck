@@ -595,6 +595,18 @@ let server, debugWindow;
     restartDialogs++;
     return { response: restartResponse };
   };
+  assert(
+    await js(
+      `(()=>{const button=[...document.querySelectorAll('button')].find(b=>b.textContent==='重新绘制全部页面');const pending=document.querySelector('.page-review-section[data-approved="false"]');return !!button&&pending?.contains(button)&&[...pending.querySelectorAll('.source-page')].every(p=>!!(p.compareDocumentPosition(button)&Node.DOCUMENT_POSITION_FOLLOWING))})()`,
+    ),
+    "redraw-all is below pending pages, with a single button",
+  );
+  assert.equal(
+    await js(
+      "[...document.querySelectorAll('button')].filter(b=>b.textContent==='重新绘制全部页面').length",
+    ),
+    1,
+  );
   await click("重新绘制全部页面");
   await wait(() => restartDialogs === 1, "restart confirmation cancelled");
   assert.deepEqual((await read()).candidates, beforeRestart.candidates);

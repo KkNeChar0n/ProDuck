@@ -81,10 +81,11 @@ test("default source generation bypasses DOM snapshots, corrects visual patch at
     (source as any).ask = async (_id: string, _state: any, prompt: string) => {
       assert(prompt.startsWith("PRODUCK_SOURCE_NATIVE_ADAPT"));
       calls++;
+      if (calls === 1) return "说明正文而非JSON";
       return JSON.stringify({
         mocks: { responses: [] },
         patches:
-          calls === 1
+          calls === 2
             ? [
                 {
                   path: page.file,
@@ -112,7 +113,7 @@ test("default source generation bypasses DOM snapshots, corrects visual patch at
     };
     const made = await source.generate(id, page.id);
     assert.equal(made.task?.state, "succeeded", made.task?.message);
-    assert.equal(calls, 2);
+    assert.equal(calls, 3);
     const vid = made.candidates[page.id],
       revision = source.revision(id, vid);
     assert(revision.sourceNative);

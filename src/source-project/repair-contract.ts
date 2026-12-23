@@ -30,6 +30,7 @@ export function mergeScenarioRepairs(
   const comparison = (s: PrototypeScenario) =>
     JSON.stringify({
       purpose: s.purpose,
+      initialData: s.initialData,
       steps: s.steps.map(({ selector, ...step }) => step),
     });
   const merged = original.map((old) => {

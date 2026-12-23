@@ -91,6 +91,19 @@ contextBridge.exposeInMainWorld(
           id,
           authorized,
         ),
+      referenceStates: (id: string, pageId: string) =>
+        ipcRenderer.invoke("source-project:reference-states", id, pageId),
+      referenceObservation: (
+        id: string,
+        pageId: string,
+        observationId: string,
+      ) =>
+        ipcRenderer.invoke(
+          "source-project:reference-observation",
+          id,
+          pageId,
+          observationId,
+        ),
       captureReference: (id: string, pageId?: string, navigate?: boolean) =>
         ipcRenderer.invoke(
           "source-project:capture-reference",

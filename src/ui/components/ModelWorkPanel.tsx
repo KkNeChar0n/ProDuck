@@ -96,6 +96,15 @@ export function ModelWorkPanel({
           {detail.imageCount ? ` · 附带 ${detail.imageCount} 张图` : ""}
         </summary>
         {detail.inputTruncated && <small>输入过长，仅保留前60000字符。</small>}
+        <p>
+          {detail.imageCount
+            ? `本次实际发送 ${detail.imageCount} 张图片`
+            : "本次使用文本参考，未发送图片"}
+        </p>
+        {detail.evidence?.imageReason && <p>{detail.evidence.imageReason}</p>}
+        {detail.evidence?.observationId && (
+          <small>页面依据：{detail.evidence.observationId}</small>
+        )}
         <pre className="model-work-input">{detail.input}</pre>
       </details>
       <div className="message-label">模型回复</div>

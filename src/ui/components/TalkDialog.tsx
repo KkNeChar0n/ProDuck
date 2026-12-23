@@ -9,11 +9,13 @@ export function TalkDialog({
   name,
   context,
   onClose,
+  onUse,
 }: {
   id: string;
   name: string;
   context: TalkContext;
   onClose: () => void;
+  onUse?: (message: { id: string; text: string }) => boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -118,6 +120,21 @@ export function TalkDialog({
               {m.text ||
                 (m.status === "streaming" ? "正在思考…" : "未收到回复")}
             </div>
+            {m.status === "complete" && m.text && onUse && (
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => {
+                  if (onUse({ id: m.id, text: m.text })) onClose();
+                  else
+                    setError(
+                      "这条讨论加上当前输入超过3000字，请先缩短输入，或复制其中要采用的部分。",
+                    );
+                }}
+              >
+                放入修改输入框
+              </button>
+            )}
             {m.status !== "complete" && (
               <small className={m.status === "failed" ? "error" : "muted"}>
                 {m.status === "streaming"

@@ -1,3 +1,9 @@
+import { retryTransient } from "../agent/transient-retry.js";
+import { observationIdentity } from "../source-project/reference-evidence.js";
+import type {
+  ReferenceTarget,
+  ReferenceTrace,
+} from "../source-project/reference-evidence.js";
 import {
   browseForReference,
   sourceOnlyChosen,
@@ -123,6 +129,7 @@ export class ReferenceController {
       context: string;
       answers: string;
       progress(message: string): void;
+      target?: ReferenceTarget;
     },
   ) {
     const state = this.source.state(id),
@@ -135,9 +142,12 @@ export class ReferenceController {
     if (
       !state.browserReference?.authorized ||
       !page ||
-      (nativeSource
-        ? !!state.references?.[pageId]
-        : this.source.referenceFoundationAvailable(id, pageId))
+      (!options.target?.force &&
+        (options.target
+          ? state.references?.[pageId]?.targetKey === options.target.key
+          : nativeSource
+            ? !!state.references?.[pageId]
+            : this.source.referenceFoundationAvailable(id, pageId)))
     )
       return;
     if (this.active.has(id)) throw Error("当前版本正在浏览，请稍候");
@@ -154,21 +164,47 @@ export class ReferenceController {
         options.progress("本页按你的选择仅依据源码绘制");
         return;
       }
-      const decide = async (prompt: string, image?: string) => {
-        const request = await this.models.request(id, prompt, options.signal);
-        request.maxTokens = 1800;
-        if (image && this.models.capabilities(id)?.image === "supported")
-          request.images = [{ mediaType: "image/png", base64: image }];
-        else if (image)
-          request.prompt += "\n本轮未发送截图，只能根据可见文字与布局判断。";
-        let text = "";
-        for await (const chunk of this.stream(request)) {
-          options.signal.throwIfAborted();
-          text += chunk;
-          if (text.length > 16000) throw Error("自动浏览决策过长，请重试");
-        }
-        return text;
-      };
+      let currentObservation: string | undefined;
+      const decide = async (prompt: string, image?: string) =>
+        retryTransient(
+          async () => {
+            const request = await this.models.request(
+              id,
+              prompt,
+              options.signal,
+            );
+            request.maxTokens = 1800;
+            request.jsonMode =
+              this.models.capabilities(id)?.structuredOutput === "supported";
+            request.evidence = {
+              pageId,
+              target: options.target?.goal,
+              observationId: currentObservation,
+              screenshotStored: !!image,
+              imageCapability: this.models.capabilities(id)?.image ?? "unknown",
+              imageReason:
+                image && this.models.capabilities(id)?.image !== "supported"
+                  ? "截图已保存，但当前模型图像能力未确认；本次使用文本参考"
+                  : image
+                    ? "已附当前观察截图"
+                    : "本次为文字意图分析",
+            };
+            if (image && this.models.capabilities(id)?.image === "supported")
+              request.images = [{ mediaType: "image/png", base64: image }];
+            else if (image)
+              request.prompt +=
+                "\n本轮未发送截图，只能根据可见文字与布局判断。";
+            let text = "";
+            for await (const chunk of this.stream(request)) {
+              options.signal.throwIfAborted();
+              text += chunk;
+              if (text.length > 16000) throw Error("自动浏览决策过长，请重试");
+            }
+            return text;
+          },
+          options.signal,
+          options.progress,
+        );
       options.progress("正在理解你对当前页面的回答");
       if (
         (await resolveReferenceAnswer(options.answers, decide)) === "source"
@@ -193,14 +229,24 @@ export class ReferenceController {
         pages: related,
         ...options,
         observe: () => browser!.observe(options.signal),
+        fill: (id, value) => browser!.fillReference(id, value, options.signal),
+        scroll: (delta) => browser!.scrollReference(delta, options.signal),
+        wait: (text) => browser!.waitForReference(text, options.signal),
+        checkpoint: (trace: ReferenceTrace) => {
+          currentObservation = trace.observations.at(-1)?.observationId;
+          this.source.recordReferenceTrace?.(id, pageId, trace);
+        },
         navigate: (url) => browser!.navigate(url, options.signal),
         click: (target) => browser!.clickReference(target, options.signal),
         decide,
       });
       options.signal.throwIfAborted();
-      return visual
-        ? await browser.visual(options.signal, !nativeSource)
-        : undefined;
+      if (!visual) return;
+      if (nativeSource) return visual;
+      const captured = await browser.visual(options.signal, true);
+      if (observationIdentity({ ...visual, ...captured }) !== visual.signature)
+        throw Error("采集时页面状态发生变化，已保留观察记录，请重试当前状态。");
+      return { ...captured, trace: visual.trace };
     } finally {
       options.signal.removeEventListener("abort", stop);
       await browser?.disconnect();

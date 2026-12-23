@@ -176,9 +176,9 @@ test("missing targets pause and cancellation cannot return an observation", asyn
         return '{"action":"click","id":0}';
       },
     }),
-    ReferenceQuestion,
+    /连续3次操作未观察到页面变化/,
   );
-  assert.equal(calls, 10);
+  assert.equal(calls, 3);
 });
 test("read-only controls and route reconstruction support menus and hash routes", () => {
   assert(canOpenReference({ kind: "menu", text: "业务管理" }));
@@ -228,4 +228,27 @@ test("source-only bypass requires an explicit answer, not a question containing 
       ]),
     ),
   );
+});
+
+test("hard budget stops before executing an action whose result cannot be observed", async () => {
+  let observations = 0,
+    clicks = 0,
+    calls = 0;
+  await assert.rejects(
+    browseForReference({
+      ...base(),
+      observe: async () => observation(`state-${observations++}`),
+      click: async () => {
+        clicks++;
+      },
+      decide: async () => {
+        calls++;
+        return '{"action":"click","id":0}';
+      },
+    }),
+    /单页浏览已达到本轮上限/,
+  );
+  assert.equal(observations, 10);
+  assert.equal(calls, 10);
+  assert.equal(clicks, 9);
 });

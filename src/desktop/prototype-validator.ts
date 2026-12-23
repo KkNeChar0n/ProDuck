@@ -166,7 +166,7 @@ export const validatePrototype: PrototypeValidator = async (
         errors.add(
           "自检用例未覆盖主要入口：" + [...new Set(uncovered)].join("、"),
         );
-      if (evidence.emptyTables)
+      if (evidence.emptyTables && !plan.some((s) => s.initialData === "empty"))
         errors.add(
           "列表没有足够的演示记录，需要先准备至少 3 条可测试的模拟数据",
         );

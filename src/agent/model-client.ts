@@ -1,3 +1,4 @@
+import { visionProbe } from "./vision-probe.js";
 import { randomUUID } from "node:crypto";
 import type { ModelWorkEvent } from "../contracts/models.js";
 import { abortable } from "./abortable.js";
@@ -14,6 +15,9 @@ export interface ModelRequest {
   image?: { mediaType: "image/png"; base64: string };
   images?: { mediaType: "image/png"; base64: string }[];
   probeTool?: boolean;
+  jsonMode?: boolean;
+  idleTimeoutMs?: number;
+  evidence?: import("../contracts/models.js").RequestEvidence;
   onWork?: (event: ModelWorkEvent) => void;
 }
 export function validateEndpoint(input: string): string {
@@ -77,6 +81,12 @@ function requestBody(input: ModelRequest, stream: boolean) {
           ? { reasoning_effort: input.reasoningEffort }
           : {}),
         model: input.model,
+        ...(input.jsonMode ? { response_format: { type: "json_object" } } : {}),
+        ...(input.maxTokens
+          ? /^(?:gpt-[5-9]|o[1-9])/i.test(input.model)
+            ? { max_completion_tokens: input.maxTokens }
+            : { max_tokens: input.maxTokens }
+          : {}),
         stream,
         messages: [
           {
@@ -217,6 +227,7 @@ export async function* streamModel(
 ): AsyncGenerator<string> {
   const workId = randomUUID();
   let terminal = false;
+  let stopReason: string | undefined;
   const emit = (event: Omit<ModelWorkEvent, "id">) => {
     if (["completed", "failed", "cancelled"].includes(event.type))
       terminal = true;
@@ -231,9 +242,29 @@ export async function* streamModel(
     text: input.prompt,
     model: input.model,
     imageCount: (input.images ?? (input.image ? [input.image] : [])).length,
+    evidence: input.evidence,
   });
   try {
-    const response = await send(input, true, transport);
+    const headerTimeout = new AbortController();
+    const headerTimer = setTimeout(
+      () =>
+        headerTimeout.abort(
+          new Error("模型服务长时间没有开始响应，可重试本阶段"),
+        ),
+      input.idleTimeoutMs ?? 300000,
+    );
+    let response: Response;
+    try {
+      const signal = input.signal
+        ? AbortSignal.any([input.signal, headerTimeout.signal])
+        : headerTimeout.signal;
+      response = await abortable(
+        send({ ...input, signal }, true, transport),
+        signal,
+      );
+    } finally {
+      clearTimeout(headerTimer);
+    }
     if (!response.body) throw new Error("模型服务没有返回内容");
     const reader = response.body.getReader(),
       decoder = new TextDecoder();
@@ -242,11 +273,24 @@ export async function* streamModel(
     try {
       while (!finished) {
         let packet: ReadableStreamReadResult<Uint8Array>;
+        const idle = new AbortController();
+        const idleTimer = setTimeout(
+          () =>
+            idle.abort(
+              new Error("模型响应长时间无更新，已停止等待，可重试本阶段"),
+            ),
+          input.idleTimeoutMs ?? 300000,
+        );
         try {
-          packet = input.signal
-            ? await abortable(reader.read(), input.signal)
-            : await reader.read();
+          packet = await abortable(
+            reader.read(),
+            input.signal
+              ? AbortSignal.any([input.signal, idle.signal])
+              : idle.signal,
+          );
         } catch (error) {
+          if (idle.signal.aborted && !input.signal?.aborted)
+            throw idle.signal.reason;
           const code =
             error instanceof Error &&
             error.cause &&
@@ -261,6 +305,8 @@ export async function* streamModel(
                 ? "模型响应读取超时，请检查代理或上游服务"
                 : `模型响应流异常终止${/^E[A-Z_]+$|^UND_ERR_[A-Z_]+$/.test(code) ? `（${code}）` : ""}，服务可能仍在线，请重试此请求`,
           );
+        } finally {
+          clearTimeout(idleTimer);
         }
         buffer = (
           buffer +
@@ -292,6 +338,14 @@ export async function* streamModel(
           }
           if (value.error || value.type === "error")
             throw new Error("模型在生成过程中返回错误");
+          stopReason =
+            value.choices?.[0]?.finish_reason ||
+            value.delta?.stop_reason ||
+            stopReason;
+          if (["length", "max_tokens"].includes(stopReason ?? ""))
+            throw Error(
+              "模型输出被供应商截断，本阶段尚未完成；请重试或缩小当前代码片段。",
+            );
           if (value.type === "message_stop") {
             finished = true;
             break;
@@ -316,11 +370,12 @@ export async function* streamModel(
       void reader.cancel().catch(() => {});
       reader.releaseLock();
     }
-    emit({ type: "completed" });
+    emit({ type: "completed", stopReason });
   } catch (error) {
     emit({
       type: input.signal?.aborted ? "cancelled" : "failed",
       text: error instanceof Error ? error.message : "模型请求失败",
+      stopReason,
     });
     throw error;
   } finally {
@@ -336,13 +391,13 @@ export async function probeCapabilities(
   await testModel(input, transport);
   const report: import("../contracts/models.js").CapabilityReport = {
     checkedAt: new Date().toISOString(),
+    imageProbeVersion: 2,
     text: "supported",
     image: "unknown",
     tools: "unknown",
     notes: [],
   };
-  const pixel =
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC";
+  const probe = visionProbe();
   for (const capability of ["image", "tools"] as const) {
     try {
       const response = await send(
@@ -351,9 +406,9 @@ export async function probeCapabilities(
           prompt:
             capability === "tools"
               ? "Call produck_probe with result OK."
-              : "Describe this image briefly.",
+              : probe.prompt,
           ...(capability === "image"
-            ? { image: { mediaType: "image/png" as const, base64: pixel } }
+            ? { image: probe.image }
             : { probeTool: true }),
         },
         false,
@@ -363,15 +418,19 @@ export async function probeCapabilities(
       if (capability === "image") {
         const text =
           input.provider === "anthropic"
-            ? result.content?.some(
-                (b: any) => b.type === "text" && typeof b.text === "string",
-              )
-            : typeof result.choices?.[0]?.message?.content === "string";
-        report.image = text ? "supported" : "unknown";
+            ? result.content
+                ?.filter((b: any) => b.type === "text")
+                .map((b: any) => b.text)
+                .join("")
+            : result.choices?.[0]?.message?.content;
+        const correct =
+          typeof text === "string" &&
+          text.toLowerCase().replace(/[\s.]/g, "") === probe.expected;
+        report.image = correct ? "supported" : "unknown";
         report.notes.push(
-          text
-            ? "接口已接受图像输入；未验证视觉理解质量。"
-            : "图像请求未返回可识别文本。",
+          correct
+            ? "图像输入已正确识别随机色块顺序；复杂页面理解质量仍需实际验收。"
+            : "接口接受了图像，但未正确识别测试内容；暂使用文本参考，可重新检测。",
         );
       } else {
         const native =
@@ -408,6 +467,37 @@ export async function probeCapabilities(
       report.notes.push(
         `${capability === "image" ? "图像" : "原生工具"}检测：${message}`,
       );
+    }
+  }
+  report.structuredOutput = "unknown";
+  if (input.provider === "openai-compatible") {
+    try {
+      const response = await send(
+        {
+          ...input,
+          jsonMode: true,
+          prompt: 'Return only the JSON object {"result":"OK"}.',
+        },
+        false,
+        transport,
+      );
+      const body = (await response.json()) as any;
+      report.structuredOutput =
+        JSON.parse(body.choices?.[0]?.message?.content).result === "OK"
+          ? "supported"
+          : "unknown";
+      report.notes.push(
+        "JSON模式检测：" +
+          (report.structuredOutput === "supported"
+            ? "可用，执行结果仍进行本地结构校验。"
+            : "未确认，使用文本格式恢复。"),
+      );
+    } catch (error) {
+      if (input.signal?.aborted) throw error;
+      report.structuredOutput = /HTTP (400|422)/.test(String(error))
+        ? "unsupported"
+        : "unknown";
+      report.notes.push("JSON模式尚未确认，使用文本格式恢复。");
     }
   }
   return report;

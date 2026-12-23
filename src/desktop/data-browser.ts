@@ -1,3 +1,5 @@
+import { readableRequest } from "../source-project/reference-policy.js";
+import { boundedLayout } from "../source-project/reference-evidence.js";
 import {
   capturePageFoundation,
   type PageFoundation,
@@ -120,6 +122,9 @@ export class DataBrowser {
   private child?: ChildProcess;
   private port?: number;
   private origin = "";
+  private queryUntil = 0;
+  private blockedRequests: { method: string; path: string; reason: string }[] =
+    [];
   private client?: Cdp;
   constructor(
     private profile: string,
@@ -241,7 +246,9 @@ export class DataBrowser {
   async connect() {
     if (!this.port) throw new Error("请先打开数据浏览器并手动登录");
     const tabs = (await (
-      await fetch(`http://127.0.0.1:${this.port}/json/list`)
+      await fetch(`http://127.0.0.1:${this.port}/json/list`, {
+        signal: AbortSignal.timeout(5000),
+      })
     ).json()) as any[];
     const tab = tabs.find(
       (t) =>
@@ -258,18 +265,27 @@ export class DataBrowser {
     this.client?.close();
     const client = (this.client = await Cdp.connect(tab.webSocketDebuggerUrl));
     client.on("Fetch.requestPaused", (e) => {
-      void client
-        .send(
-          ["GET", "HEAD", "OPTIONS"].includes(e.request.method)
-            ? "Fetch.continueRequest"
-            : "Fetch.failRequest",
+      const readable = readableRequest(
+        e.request.method,
+        e.request.url,
+        e.request.postData,
+        Date.now() < this.queryUntil &&
+          new URL(e.request.url).origin === this.origin,
+      );
+      if (!readable)
+        this.blockedRequests = [
+          ...this.blockedRequests,
           {
-            requestId: e.requestId,
-            ...(!["GET", "HEAD", "OPTIONS"].includes(e.request.method)
-              ? { errorReason: "BlockedByClient" }
-              : {}),
+            method: e.request.method,
+            path: new URL(e.request.url).pathname,
+            reason: "未确认是只读查询，已阻止该请求",
           },
-        )
+        ].slice(-20);
+      void client
+        .send(readable ? "Fetch.continueRequest" : "Fetch.failRequest", {
+          requestId: e.requestId,
+          ...(!readable ? { errorReason: "BlockedByClient" } : {}),
+        })
         .catch(() => {});
     });
     await client.send("Fetch.enable", {
@@ -399,7 +415,7 @@ export class DataBrowser {
     return {
       sample,
       foundation,
-      layout: String(result.result?.value || "[]"),
+      layout: boundedLayout(String(result.result?.value || "[]"), 20000),
       screenshot: String(shot.data || ""),
     };
   }
@@ -407,13 +423,24 @@ export class DataBrowser {
     const visual = await this.visual(signal, false);
     const result = await this.client!.send("Runtime.evaluate", {
       returnByValue: true,
-      expression: `(()=>{const elements=Array.from(document.querySelectorAll('a[href],button,[role="button"],[role="menuitem"],.el-sub-menu__title,.ant-menu-submenu-title')).filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&!e.disabled}).slice(0,160);window.__produckReferenceControls=elements;return {loginRequired:Array.from(document.querySelectorAll('input[type="password"]')).some(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0}),controls:elements.map((e,id)=>({id,text:(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||'').trim().slice(0,160),kind:e.matches('a[href]')?'link':e.matches('[role="menuitem"],.el-sub-menu__title,.ant-menu-submenu-title')?'menu':'button',url:e.matches('a[href]')?e.href:undefined}))}})()`,
+      expression: `(()=>{const elements=Array.from(document.querySelectorAll('a[href],button,[role="button"],[role="menuitem"],.el-sub-menu__title,.ant-menu-submenu-title,input[type="search"],input[placeholder*="搜索"],input[placeholder*="关键词"],input[aria-label*="查询"]')).filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&!e.disabled}).slice(0,160);window.__produckReferenceControls=elements;return {loginRequired:Array.from(document.querySelectorAll('input[type="password"]')).some(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0}),controls:elements.map((e,id)=>({id,text:(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||e.getAttribute('placeholder')||'').trim().slice(0,160),kind:e.matches('input')?'input':e.matches('a[href]')?'link':e.matches('[role="menuitem"],.el-sub-menu__title,.ant-menu-submenu-title')?'menu':'button',url:e.matches('a[href]')?e.href:undefined}))}})()`,
     });
     signal.throwIfAborted();
     const observation = result.result?.value;
     if (!observation || !Array.isArray(observation.controls))
       throw Error("无法识别当前页面入口，请重试");
-    return { ...visual, ...observation };
+    const diagnostics = await this.client!.send("Runtime.evaluate", {
+      returnByValue: true,
+      expression: `(()=>{const visible=e=>!!(e.getBoundingClientRect().width&&e.getBoundingClientRect().height);return {loading:[...document.querySelectorAll('[aria-busy="true"],.el-loading-mask,.ant-spin-spinning')].some(visible),permissionDenied:/无权访问|没有访问权限|访问被拒绝/.test(document.body.innerText)}})()`,
+    });
+    return {
+      ...visual,
+      ...observation,
+      diagnostics: {
+        ...diagnostics.result?.value,
+        blockedRequests: [...this.blockedRequests],
+      },
+    };
   }
   async clickReference(id: number, signal: AbortSignal) {
     signal.throwIfAborted();
@@ -422,30 +449,83 @@ export class DataBrowser {
     const c = this.client!;
     const result = await c.send("Runtime.evaluate", {
       returnByValue: true,
-      expression: `(()=>{const e=window.__produckReferenceControls?.[${id}];if(!e?.isConnected||e.disabled)return null;const r=e.getBoundingClientRect();if(!r.width||!r.height)return null;return {text:(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||'').trim().slice(0,160),kind:e.matches('a[href]')?'link':e.matches('[role="menuitem"],.el-sub-menu__title,.ant-menu-submenu-title')?'menu':'button',url:e.matches('a[href]')?e.href:undefined,submit:e.type==='submit'&&!!e.form}})()`,
+      expression: `(()=>{const e=window.__produckReferenceControls?.[${id}];if(!e?.isConnected||e.disabled)return null;const r=e.getBoundingClientRect();if(!r.width||!r.height)return null;return {text:(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||e.getAttribute('placeholder')||'').trim().slice(0,160),kind:e.matches('input')?'input':e.matches('a[href]')?'link':e.matches('[role="menuitem"],.el-sub-menu__title,.ant-menu-submenu-title')?'menu':'button',url:e.matches('a[href]')?e.href:undefined,submit:e.type==='submit'&&!!e.form}})()`,
     });
     const control = result.result?.value;
-    if (!control || control.submit || !canOpenReference(control))
+    const query =
+      control && /^(查询|搜索|筛选|query|search)$/i.test(control.text.trim());
+    if (!control || (control.submit && !query) || !canOpenReference(control))
       throw Error(
         "该入口可能提交真实数据，未执行；请提供页面入口说明或仅按源码绘制",
       );
     if (control.url) safeDataUrl(control.url, this.origin);
+    if (query) this.queryUntil = Date.now() + 10000;
+    this.blockedRequests = [];
     signal.throwIfAborted();
     const clicked = await c.send("Runtime.evaluate", {
       returnByValue: true,
-      expression: `(()=>{const e=window.__produckReferenceControls?.[${id}];if(!e?.isConnected)return false;const text=(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||'').trim().slice(0,160);if(text!==${JSON.stringify(control.text)})return false;const old=e.getAttribute('target');if(e.matches('a'))e.setAttribute('target','_self');e.click();if(old===null)e.removeAttribute('target');else e.setAttribute('target',old);return true})()`,
+      expression: `(()=>{const e=window.__produckReferenceControls?.[${id}];if(!e?.isConnected)return false;const text=(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||e.getAttribute('placeholder')||'').trim().slice(0,160);if(text!==${JSON.stringify(control.text)})return false;const old=e.getAttribute('target');if(e.matches('a'))e.setAttribute('target','_self');e.click();if(old===null)e.removeAttribute('target');else e.setAttribute('target',old);return true})()`,
     });
     if (!clicked.result?.value) throw Error("页面入口已变化，请重试");
-    await sleep(500);
+    await this.waitForReference("", signal);
     signal.throwIfAborted();
   }
   async navigate(url: string, signal: AbortSignal) {
     if (signal.aborted) throw new Error("采集已停止");
-    await this.client!.send("Page.navigate", {
+    const navigation = await this.client!.send("Page.navigate", {
       url: safeDataUrl(url, this.origin),
     });
-    await sleep(800);
+    if (navigation.errorText)
+      throw Error("页面导航失败：" + navigation.errorText);
+    await this.waitForReference("", signal);
     if (signal.aborted) throw new Error("采集已停止");
+  }
+  async waitForReference(text: string, signal: AbortSignal) {
+    let previous = "",
+      stable = 0;
+    for (let i = 0; i < 32; i++) {
+      signal.throwIfAborted();
+      const result = await this.client!.send("Runtime.evaluate", {
+        returnByValue: true,
+        expression: `(()=>{const visible=e=>!!(e.getBoundingClientRect().width&&e.getBoundingClientRect().height);return {text:document.body?.innerText?.slice(0,18000)||'',loading:document.readyState==='loading'||[...document.querySelectorAll('[aria-busy="true"],.el-loading-mask,.ant-spin-spinning')].some(visible)}})()`,
+      });
+      const value = result.result?.value;
+      if (value && !value.loading && (!text || value.text.includes(text))) {
+        stable = previous === value.text ? stable + 1 : 0;
+        if (stable >= 2) return;
+      } else stable = 0;
+      previous = value?.text ?? "";
+      await sleep(250);
+    }
+    if (text) throw Error("等待目标内容仍未出现：" + text);
+  }
+  async scrollReference(delta: number, signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (!Number.isFinite(delta) || Math.abs(delta) > 1500)
+      throw Error("滚动范围无效");
+    await this.client!.send("Runtime.evaluate", {
+      expression: `(()=>{const nodes=[...document.querySelectorAll('[role="dialog"],dialog,aside,main,section,div')].filter(e=>{const r=e.getBoundingClientRect();return r.width&&r.height&&e.scrollHeight>e.clientHeight&&/(auto|scroll)/.test(getComputedStyle(e).overflowY)});const el=nodes.at(-1);(el||window).scrollBy(0,${delta})})()`,
+    });
+    await this.waitForReference("", signal);
+  }
+  async fillReference(id: number, value: string, signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (
+      !Number.isInteger(id) ||
+      id < 0 ||
+      id >= 160 ||
+      typeof value !== "string" ||
+      value.length > 300
+    )
+      throw Error("查询输入无效");
+    this.queryUntil = Date.now() + 10000;
+    const result = await this.client!.send("Runtime.evaluate", {
+      returnByValue: true,
+      expression: `(()=>{const e=window.__produckReferenceControls?.[${id}];if(!e?.isConnected||e.disabled||e.readOnly||!e.matches('input[type="search"],input[placeholder*="搜索"],input[placeholder*="关键词"],input[aria-label*="查询"]')||['password','hidden'].includes(e.type))return false;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return true})()`,
+    });
+    if (!result.result?.value)
+      throw Error("该输入不是已识别的查询字段，未填写");
+    await this.waitForReference("", signal);
   }
   async disconnect() {
     const c = this.client;

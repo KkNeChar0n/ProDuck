@@ -153,7 +153,13 @@ export class ModelService {
     const row = this.db
       .prepare("SELECT report_json FROM model_capabilities WHERE project_id=?")
       .get(projectId);
-    return row ? JSON.parse(String(row.report_json)) : null;
+    if (!row) return null;
+    const report: CapabilityReport = JSON.parse(String(row.report_json));
+    if (report.image === "supported" && report.imageProbeVersion !== 2) {
+      report.image = "unknown";
+      report.notes.push("旧检测只确认接口接受图片，请重新检测图像识别能力。");
+    }
+    return report;
   }
   async probe(projectId: string, transport: typeof fetch = fetch) {
     projectId = owningProject(this.db, projectId);

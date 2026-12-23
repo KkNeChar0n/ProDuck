@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
-import type { SourceProjectState } from "../../contracts/source-project";
+import type {
+  SourceProjectState,
+  ReferenceStates,
+} from "../../contracts/source-project";
 import { desktop, errorText } from "../bridge";
 export function ReferencePanel({
   projectId,
@@ -30,11 +33,39 @@ export function ReferencePanel({
     setNotice(null);
   }, [projectId]);
   useEffect(() => {
-    if (currentPageId) setPageId(currentPageId);
+    setPageId(currentPageId || "");
   }, [currentPageId]);
   useEffect(() => {
     if (state?.browserReference?.url) setUrl(state.browserReference.url);
   }, [state?.browserReference?.url]);
+  const [states, setStates] = useState<ReferenceStates | null>(null);
+  const [observation, setObservation] = useState<{
+    text: string;
+    screenshot: string;
+    at: string;
+  } | null>(null);
+  useEffect(() => {
+    let live = true;
+    setObservation(null);
+    setStates(null);
+    if (pageId)
+      void desktop()
+        .sourceProject.referenceStates(projectId, pageId)
+        .then((v) => {
+          if (live) setStates(v);
+        })
+        .catch(() => {
+          if (live) setStates(null);
+        });
+    return () => {
+      live = false;
+    };
+  }, [
+    projectId,
+    pageId,
+    state?.references?.[pageId]?.capturedAt,
+    state?.task?.state,
+  ]);
   const busy = !!operation,
     ref = state?.references?.[pageId || state.lastReferencePageId || ""];
   async function run(
@@ -201,8 +232,49 @@ export function ReferencePanel({
           {ref.url}
         </p>
       )}
+      {!!states?.states.length && (
+        <details>
+          <summary>本页已观察的状态（{states.states.length}）</summary>
+          <p>
+            {states.completed
+              ? "已完成目标状态采集"
+              : "尚未完成，已保留中间状态"}
+          </p>
+          <select
+            aria-label="查看页面状态"
+            defaultValue=""
+            onChange={(e) => {
+              const key = e.target.value;
+              if (key)
+                void desktop()
+                  .sourceProject.referenceObservation(projectId, pageId, key)
+                  .then(setObservation)
+                  .catch((e) =>
+                    setNotice({ kind: "error", text: errorText(e) }),
+                  );
+            }}
+          >
+            <option value="">选择状态查看依据</option>
+            {states.states.map((o, i) => (
+              <option key={o.id} value={o.id}>
+                {i + 1}. {o.label}
+              </option>
+            ))}
+          </select>
+          {observation && (
+            <>
+              <img
+                alt="已采集的页面状态"
+                src={"data:image/png;base64," + observation.screenshot}
+                style={{ width: "100%" }}
+              />
+              <p>{observation.text.slice(0, 2000)}</p>
+            </>
+          )}
+        </details>
+      )}
       <p className="muted">
-        已手动绑定的参考优先复用。浏览中找不到目标会暂停问你，不会用不确定的页面继续绘制。
+        同一目标状态的参考可复用；重绘或新的局部修改会按目标重新检查。浏览中找不到目标会暂停问你，不会用不确定的页面继续绘制。
       </p>
     </details>
   );

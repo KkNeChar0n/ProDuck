@@ -3,6 +3,14 @@ export interface ValidationStep {
   label: string;
   status: "passed" | "failed" | "skipped";
   detail: string;
+  context?: {
+    scenario: string;
+    step: number;
+    expected: import("./prototype-scenarios.js").ScenarioStep;
+    actual: string;
+    route?: string;
+    category: "runtime" | "selector" | "interaction" | "assertion";
+  };
 }
 export interface PrototypeValidation {
   status: "passed" | "failed";

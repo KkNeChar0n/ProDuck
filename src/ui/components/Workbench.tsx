@@ -685,38 +685,6 @@ export function Workbench({
       {["draw", "iterate"].includes(step) && (
         <>
           <h3>{step === "iterate" ? "正式迭代 · 原型修改" : "逐页制作"}</h3>
-          {step === "draw" && workflow.phase === "understand" && (
-            <>
-              <button
-                disabled={
-                  busy ||
-                  running ||
-                  !state?.approvedMemoryHash ||
-                  !Object.keys(state?.candidates ?? {}).length
-                }
-                onClick={() =>
-                  void perform(async () => {
-                    if (
-                      await desktop().sourceProject.restartDrawing(projectId)
-                    ) {
-                      setSelected("");
-                      setPicks([]);
-                      setPicking(false);
-                      await refresh();
-                    }
-                  })
-                }
-              >
-                重新绘制全部页面
-              </button>
-              {!!state?.archivedPrototypeIds?.length &&
-                !Object.keys(state.candidates).length && (
-                  <p role="status">
-                    已保留最新产品理解，请从第一页点击「制作独立原型」。旧原型可在「原型版本」中查看。
-                  </p>
-                )}
-            </>
-          )}
           {step === "draw" && (
             <ReferencePanel
               projectId={projectId}
@@ -988,6 +956,45 @@ export function Workbench({
                     })}
                   </section>
                 ))}
+                {!section.approved && (
+                  <>
+                    {" "}
+                    {step === "draw" && workflow.phase === "understand" && (
+                      <>
+                        <button
+                          disabled={
+                            busy ||
+                            running ||
+                            !state?.approvedMemoryHash ||
+                            !Object.keys(state?.candidates ?? {}).length
+                          }
+                          onClick={() =>
+                            void perform(async () => {
+                              if (
+                                await desktop().sourceProject.restartDrawing(
+                                  projectId,
+                                )
+                              ) {
+                                setSelected("");
+                                setPicks([]);
+                                setPicking(false);
+                                await refresh();
+                              }
+                            })
+                          }
+                        >
+                          重新绘制全部页面
+                        </button>
+                        {!!state?.archivedPrototypeIds?.length &&
+                          !Object.keys(state.candidates).length && (
+                            <p role="status">
+                              已保留最新产品理解，请从第一页点击「制作独立原型」。旧原型可在「原型版本」中查看。
+                            </p>
+                          )}
+                      </>
+                    )}
+                  </>
+                )}
               </section>
             ))}
           </div>

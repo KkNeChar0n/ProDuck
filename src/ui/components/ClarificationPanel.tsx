@@ -1,3 +1,4 @@
+import { clarificationDisplay } from "../../contracts/clarification-display";
 import { ImageAttachments, pasteImages } from "./ImageAttachments";
 import type { PromptImage } from "../../contracts/prompt-images";
 import { taskFeedback } from "../../contracts/task-feedback";
@@ -183,6 +184,11 @@ function Question({
   );
 }
 export function ClarificationPanel({ id }: { id: string }) {
+  const [activeSource, setActiveSource] = useState<{
+    snapshotId?: string;
+    pageId?: string;
+    state: string;
+  }>();
   const [records, setRecords] = useState<ClarificationRecord[]>([]),
     [error, setError] = useState("");
   async function refresh() {
@@ -195,9 +201,21 @@ export function ClarificationPanel({ id }: { id: string }) {
       if (inFlight) return;
       inFlight = true;
       try {
-        const next = await desktop().clarifications.list(id);
+        const [next, source] = await Promise.all([
+          desktop().clarifications.list(id),
+          desktop().sourceProject.state(id),
+        ]);
         if (live) {
           setRecords(next);
+          setActiveSource(
+            source.task
+              ? {
+                  snapshotId: source.snapshot?.id,
+                  pageId: source.task.pageId,
+                  state: source.task.state,
+                }
+              : undefined,
+          );
           setError("");
         }
       } catch (e) {
@@ -213,14 +231,11 @@ export function ClarificationPanel({ id }: { id: string }) {
       clearInterval(timer);
     };
   }, [id]);
-  const current = records.filter((r) =>
-    ["pending", "failed", "answered"].includes(r.status),
+  const { current, historical: history } = clarificationDisplay(
+    records,
+    activeSource,
   );
   const checking = records.some((r) => r.status === "checking");
-  const history = records.filter(
-    (r) =>
-      ["complete", "ready", "cancelled"].includes(r.status) && r.history.length,
-  );
   return (
     <div className="clarification-panel">
       {error && <p className="error">无法读取需求问询：{error}</p>}
@@ -243,8 +258,11 @@ export function ClarificationPanel({ id }: { id: string }) {
                   ? "已取消任务"
                   : r.status === "ready"
                     ? "已明确，正在继续"
-                    : "已完成"}
+                    : r.status === "failed"
+                      ? "此前未完成（仅供查阅）"
+                      : "已完成"}
               </strong>
+              {r.error && <p>{taskFeedback(r.error)}</p>}
               {r.understanding && <p>{r.understanding}</p>}
               {r.history.map((h, i) => (
                 <div className="clarification-history" key={i}>

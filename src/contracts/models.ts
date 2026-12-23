@@ -28,6 +28,8 @@ export interface ModelDelta {
 
 export type ModelCapability = "text" | "image" | "tools";
 export interface CapabilityReport {
+  imageProbeVersion?: number;
+  structuredOutput?: "supported" | "unsupported" | "unknown";
   checkedAt: string;
   text: "supported" | "unsupported" | "unknown";
   image: "supported" | "unsupported" | "unknown";
@@ -42,6 +44,8 @@ export interface ModelWorkEvent {
   characters?: number;
   model?: string;
   imageCount?: number;
+  evidence?: RequestEvidence;
+  stopReason?: string;
 }
 export interface ModelWorkRecord {
   id: string;
@@ -63,5 +67,18 @@ export interface ModelWorkRecord {
   outputTruncated: boolean;
   characters: number;
   error?: string;
+  evidence?: RequestEvidence;
+  stopReason?: string;
 }
 export type ModelWorkSummary = Omit<ModelWorkRecord, "input" | "output">;
+
+export interface RequestEvidence {
+  pageId?: string;
+  candidateId?: string;
+  phase?: string;
+  target?: string;
+  observationId?: string;
+  screenshotStored?: boolean;
+  imageCapability?: "supported" | "unsupported" | "unknown";
+  imageReason?: string;
+}

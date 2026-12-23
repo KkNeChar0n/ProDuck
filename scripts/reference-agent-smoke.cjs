@@ -95,9 +95,17 @@ app.on("window-all-closed", () => {});
         options: ["补充入口", "本页仅按源码绘制"],
       };
     else if (target === "new" && current.text.includes("新增记录"))
-      decision = { action: "done", reason: "新增记录弹窗、名称字段已显示" };
+      decision = {
+        action: "done",
+        reason: "新增记录弹窗、名称字段已显示",
+        evidence: ["新增记录"],
+      };
     else if (target === "detail" && current.url.endsWith("/items/7"))
-      decision = { action: "done", reason: "记录详情与示例记录七已显示" };
+      decision = {
+        action: "done",
+        reason: "记录详情与示例记录七已显示",
+        evidence: ["示例记录七"],
+      };
     else {
       const control = controls.find(
         (c) =>

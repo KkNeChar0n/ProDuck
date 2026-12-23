@@ -146,7 +146,7 @@ export async function runScenarios(
         : [];
     let failed = false;
     let wrote = false;
-    for (const step of scenario.steps) {
+    for (const [stepIndex, step] of scenario.steps.entries()) {
       signal.throwIfAborted();
       let result = await apply(step);
       if (result.write) wrote = true;
@@ -172,6 +172,20 @@ export async function runScenarios(
         const context = await evaluate(
           "({route:window.__produckCurrentRoute,text:document.querySelector('#app')?.innerText?.slice(0,500)})",
         );
+        report.at(-1)!.context = {
+          scenario: scenario.name,
+          step: stepIndex + 1,
+          expected: step,
+          actual: result.detail,
+          route: context?.route,
+          category: runtimeIssue
+            ? "runtime"
+            : /选择器|匹配/.test(result.detail)
+              ? "selector"
+              : step.action.startsWith("expect-")
+                ? "assertion"
+                : "interaction",
+        };
         errors.push(
           `${scenario.name}：${result.detail}；当前页面：${JSON.stringify(context)}`,
         );

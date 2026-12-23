@@ -31,7 +31,13 @@ export interface SourceProjectState {
   lastReferencePageId?: string;
   references?: Record<
     string,
-    { url: string; title: string; capturedAt: string }
+    {
+      url: string;
+      title: string;
+      capturedAt: string;
+      observationId?: string;
+      targetKey?: string;
+    }
   >;
   knowledge?: import("./product-knowledge.js").ProductKnowledge;
   legacyMemory?: string;
@@ -42,6 +48,8 @@ export interface SourceProjectState {
     action: "understand" | "generate" | "edit" | "validate";
     pageId?: string;
     baselineId?: string;
+    checkpointId?: string;
+    rendering?: "source" | "independent";
     prompt?: string;
     images?: import("./prompt-images.js").PromptImage[];
     batch?: import("./workbench.js").ElementPromptBatch;
@@ -57,7 +65,25 @@ export interface SourceProjectState {
   deletedPageIds?: string[];
   deletedPages?: SourcePage[];
 }
+export interface ReferenceStates {
+  target: { key: string; goal: string };
+  completed: boolean;
+  states: { id: string; label: string; url: string; at: string }[];
+  transitions: { from: string; to: string; action: unknown; result: string }[];
+}
 export interface SourceProjectBridge {
+  referenceStates(id: string, pageId: string): Promise<ReferenceStates | null>;
+  referenceObservation(
+    id: string,
+    pageId: string,
+    observationId: string,
+  ): Promise<{
+    id: string;
+    text: string;
+    url: string;
+    screenshot: string;
+    at: string;
+  }>;
   state(id: string): Promise<SourceProjectState>;
   openReference(id: string, url: string): Promise<void>;
   authorizeReference(

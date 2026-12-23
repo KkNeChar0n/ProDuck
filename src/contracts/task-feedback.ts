@@ -2,6 +2,8 @@ import { validationErrorIssues } from "./validation-feedback.js";
 /** Keep diagnostics available without asking a product manager to interpret them. */
 export function taskFeedback(error: string) {
   if (/^自检发现问题，正在自动修复/.test(error)) return error.split("：")[0];
+  if (/Unexpected token|not valid JSON|JSON.*parse|JSON.*position/i.test(error))
+    return "模型没有返回可执行的修改内容，本次修改未完成；原型和你的要求已保留，可以重试。";
   const issues = validationErrorIssues(error);
   if (issues.length)
     return (

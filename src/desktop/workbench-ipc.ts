@@ -212,6 +212,20 @@ export function registerWorkbenchIpc(
       return referenceBrowser.capture(id, pageId, navigate === true);
     },
   );
+  ipcMain.handle(
+    "source-project:reference-states",
+    (e, id: string, pageId: string) => {
+      trusted(e, id);
+      return sourceProject.referenceStates(id, pageId);
+    },
+  );
+  ipcMain.handle(
+    "source-project:reference-observation",
+    (e, id: string, pageId: string, observationId: string) => {
+      trusted(e, id);
+      return sourceProject.referenceObservation(id, pageId, observationId);
+    },
+  );
   ipcMain.handle("source-project:state", (e, id: string) => {
     trusted(e, id);
     return sourceProject.state(id);

@@ -69,6 +69,7 @@ export class ModelWorkLog {
         stage: stage(input),
         model: event.model ?? "",
         imageCount: event.imageCount ?? 0,
+        evidence: event.evidence,
         startedAt: now,
         updatedAt: now,
         status: "waiting",
@@ -107,6 +108,7 @@ export class ModelWorkLog {
         record.output = combined.slice(-LIMIT);
       } else {
         record.status = event.type;
+        record.stopReason = event.stopReason;
         record.error =
           event.type === "failed" || event.type === "cancelled"
             ? event.text
@@ -118,6 +120,18 @@ export class ModelWorkLog {
       Date.now() - (this.flushed.get(path) ?? 0) > 500
     ) {
       atomicWrite(path, JSON.stringify(records));
+      if (
+        record &&
+        ["start", "completed", "failed", "cancelled"].includes(event.type) &&
+        /^[a-f0-9-]{36}$/i.test(record.id)
+      )
+        atomicWrite(
+          projectPath(
+            this.projects.context(scope).workspace,
+            `agent/requests/${record.id}.json`,
+          ),
+          JSON.stringify(record),
+        );
       this.flushed.set(path, Date.now());
     }
   }

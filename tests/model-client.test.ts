@@ -1,3 +1,4 @@
+import { inflateSync } from "node:zlib";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -159,11 +160,47 @@ test("capability probes distinguish accepted images and native tool responses fo
                 },
           ),
         );
+      const content = body.messages[0].content;
+      let answer = body.response_format ? '{"result":"OK"}' : "OK";
+      if (Array.isArray(content)) {
+        const png = Buffer.from(
+          provider === "anthropic"
+            ? content[0].source.data
+            : content[0].image_url.url.split(",")[1],
+          "base64",
+        );
+        let offset = 8;
+        const chunks: Buffer[] = [];
+        while (offset < png.length) {
+          const size = png.readUInt32BE(offset);
+          if (png.toString("ascii", offset + 4, offset + 8) === "IDAT")
+            chunks.push(png.subarray(offset + 8, offset + 8 + size));
+          offset += size + 12;
+        }
+        const pixels = inflateSync(Buffer.concat(chunks));
+        const names: Record<string, string> = {
+          "255,0,0": "red",
+          "0,180,0": "green",
+          "0,0,255": "blue",
+          "255,255,0": "yellow",
+          "0,0,0": "black",
+          "255,255,255": "white",
+        };
+        answer = Array.from(
+          { length: 6 },
+          (_, i) =>
+            names[[...pixels.subarray(1 + i * 180, 4 + i * 180)].join(",")],
+        ).join(",");
+        assert(
+          !JSON.stringify(content.at(-1)).includes(answer),
+          "answer must only be in image pixels",
+        );
+      }
       return new Response(
         JSON.stringify(
           provider === "anthropic"
-            ? { content: [{ type: "text", text: "OK" }] }
-            : { choices: [{ message: { content: "OK" } }] },
+            ? { content: [{ type: "text", text: answer }] }
+            : { choices: [{ message: { content: answer } }] },
         ),
       );
     }) as typeof fetch;
@@ -180,7 +217,11 @@ test("capability probes distinguish accepted images and native tool responses fo
     assert.equal(report.text, "supported");
     assert.equal(report.image, "supported");
     assert.equal(report.tools, "supported");
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, provider === "anthropic" ? 3 : 4);
+    assert.equal(
+      report.structuredOutput,
+      provider === "anthropic" ? "unknown" : "supported",
+    );
     assert(Array.isArray(calls[1].messages[0].content));
   }
 });
@@ -300,10 +341,9 @@ test("stream generation has no application deadline after 120 seconds and emits 
   const iterator = streamModel(
     { ...input, signal: controller.signal, onWork: (e) => events.push(e) },
     async (_url, init) => {
-      assert.equal(
-        init?.signal,
-        controller.signal,
-        "must not inject a total-duration timeout signal",
+      assert(
+        init?.signal && !init.signal.aborted,
+        "request has cancellable idle protection",
       );
       return new Response(
         new ReadableStream({
@@ -349,4 +389,53 @@ test("stream transport error is not labelled as model service offline", async ()
     }
   }, /响应流异常终止.*ECONNRESET/);
   assert.equal(events.at(-1)?.type, "failed");
+});
+
+test("output budgets and provider truncation are logged as failure, never completion", async () => {
+  for (const model of ["gpt-5", "fixture"]) {
+    const events: any[] = [];
+    await assert.rejects(async () => {
+      for await (const _ of streamModel(
+        { ...input, model, maxTokens: 321, onWork: (e) => events.push(e) },
+        async (_url, init) => {
+          const body = JSON.parse(String(init?.body));
+          assert.equal(
+            body[model === "gpt-5" ? "max_completion_tokens" : "max_tokens"],
+            321,
+          );
+          return sse([
+            'data: {"choices":[{"delta":{"content":"partial"},"finish_reason":"length"}]}\n\n',
+            "data: [DONE]\n\n",
+          ]);
+        },
+      )) {
+      }
+    }, /截断/);
+    assert.equal(events.at(-1).type, "failed");
+    assert.equal(events.at(-1).stopReason, "length");
+    assert(!events.some((e) => e.type === "completed"));
+  }
+});
+test("an idle stream terminates and records a recoverable failure", async () => {
+  const events: any[] = [];
+  await assert.rejects(async () => {
+    for await (const _ of streamModel(
+      { ...input, idleTimeoutMs: 20, onWork: (e) => events.push(e) },
+      async () => new Response(new ReadableStream({ start() {} })),
+    )) {
+    }
+  }, /长时间无更新/);
+  assert.equal(events.at(-1).type, "failed");
+});
+test("accepting an image without recognizing its contents remains unknown", async () => {
+  const { probeCapabilities } = await import("../src/agent/model-client.js");
+  const report = await probeCapabilities(
+    input,
+    async () =>
+      new Response(
+        JSON.stringify({ choices: [{ message: { content: "OK" } }] }),
+      ),
+  );
+  assert.equal(report.image, "unknown");
+  assert.equal(report.imageProbeVersion, 2);
 });
