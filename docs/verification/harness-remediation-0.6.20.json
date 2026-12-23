@@ -1,0 +1,61 @@
+{
+  "version": "0.6.20",
+  "runtimeCommit": "1707d8ce02d98a686f7ea1dde1329f38306ff05f",
+  "dmg": "/Users/charon/Product Agent/release/Produck-0.6.20-arm64-test.dmg",
+  "sha256": "1e9c99f89ea36de2dd3ad1ab83355b0da14a1b06616647e310f9fbe88c2af735",
+  "unit": {
+    "total": 245,
+    "passed": 243,
+    "skipped": 2,
+    "failed": 0
+  },
+  "package": {
+    "passed": true,
+    "runtimeFilesVerified": 5939,
+    "isolatedWorkspace": true,
+    "cliAvailable": false
+  },
+  "conditions": {
+    "realChrome": true,
+    "localSyntheticPages": true,
+    "fixedModelReplies": true,
+    "realModel": false,
+    "enterpriseSystem": false
+  },
+  "passedChecks": [
+    "PASS reference UI: default URL binding, success feedback, no duplicate page and visible ambiguity error",
+    "PASS version workflow: frozen baseline, dataset isolation, independent copies, standalone multi-page Vue HTML, interactive notes",
+    "PASS source desktop: import, memory, actual Vue, mock list/save, blocked network, page gate, element edit, original intact, docs, restore, retry, cancellation, full canvas; 23 fixture requests",
+    "PASS settings deletion: actual buttons, cancel leaves data intact, native default cancel, confirmed scope queues restart",
+    "PASS deletion startup service: isolated release/project records and files removed; source survives",
+    "PASS empty-value reset assertion accepts cleared input and rejects broken reset",
+    "PASS select/check flows: actual outcomes accepted; unchanged outcome rejected",
+    "PASS repeated-row coverage: representative edit accepted; separate toolbar edit still required",
+    "PASS scenario outcomes: seeded data, required validation, saved record, isolated retries, no-op rejection and stale assertion rejection",
+    "PASS self validation: eager/lazy glob, clean load, field/click checks, runtime/click errors, isolated gate and retained required validation",
+    "PASS real exported pages: create, required validation, list/search, dynamic detail, edit, cancel, delete, refresh reset, no network, bundled scenario assertions",
+    "PASS Chrome visible text, layout and PNG reference capture",
+    "PASS existing Chrome reconnect preserves current page and survives borrowed connection close",
+    "PASS manual selected-page reference capture",
+    "PASS independent HTML exported pages: create, required validation, list/search, dynamic detail, edit, cancel, delete, refresh reset, no network, bundled scenario assertions",
+    "PASS real SourceProjectService + ReferenceController + Chrome: running task saves its own evidence and reaches generation; manual concurrent capture stays blocked",
+    "PASS automatic reference: login without capture, menu, new dialog, dynamic detail, restart/reconnect, reuse, question, cancel, source-only and revoke; no business writes",
+    "PASS source-native: production generation preserves original Vue/template/CSS, two viewport layouts match source, native events, required validation, create/edit/delete/search/readback/reset, zero network",
+    "PASS source-native correction: bounded retrieval, exact local patch, compiled candidate edits correctly, prior candidate/source preserved",
+    "PASS foundation: exact layout/colors, stripped site scripts/secrets/actions, source offline extraction, incremental service generation, real local create/edit/delete/filter/required validation, zero network, failed generation preserves candidate",
+    "PASS module knowledge UI: framework, sequential page understanding, human-edited approval, no automatic next module, persisted searchable entries and drawing gate",
+    "PASS failed task card: candidate fingerprint change resumes saved HTML, local patch passes real self-test, no second generation",
+    "PASS actual submit: large page plus three images, immediate feedback, bounded edit changes selected markup, unrelated HTML preserved; Talk image persisted",
+    "PASS submit failure: local error feedback, prompt and image retained, no replacement of prior candidate",
+    "PASS manual approval UI: explicit click bypasses failed check, preserves original evidence and audit record",
+    "PASS restart drawing UI: native cancel unchanged, confirmed reset preserves approved knowledge/source/history, clears current queue, first page available, old prototypes marked historical",
+    "PASS production startup: queued deletion completed before UI; empty state and original source preserved",
+    "PASS: packaged runtime (5939 files), isolated workspace and unavailable CLI"
+  ],
+  "reference": {
+    "status": "passed",
+    "observations": 5,
+    "queries": 1,
+    "writes": 0
+  }
+}

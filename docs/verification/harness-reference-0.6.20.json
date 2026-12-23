@@ -1,0 +1,118 @@
+{
+  "requests": [
+    {
+      "observationId": "4b62e2ea-c6a6-463a-9bce-ce7791701684",
+      "imageCount": 1,
+      "text": "流程列表\n查询\n\n历史 确认删除查看详情"
+    },
+    {
+      "observationId": "54477549-6a6a-496e-b105-dcbedaacea3c",
+      "imageCount": 1,
+      "text": "流程列表\n查询\n\n历史\n执行历史\n\n记录001\n\n查看执行细节关闭执行历史\n确认删除查看详情"
+    },
+    {
+      "observationId": "cf137ad7-a9b4-4d98-9627-e11985ed2c6a",
+      "imageCount": 1,
+      "text": "流程列表\n查询\n\n历史\n执行历史\n\n记录001\n\n查看执行细节关闭执行历史\n执行详情\n\n记录001：失败原因：示例节点超时\n\n关闭执行细节\n确认删除查看详情"
+    },
+    {
+      "observationId": "b0aa8f99-7efd-4822-815c-e1e1e3bc8e60",
+      "imageCount": 1,
+      "text": "流程列表\n查询\n\n历史\n执行历史\n\n记录001\n\n查看执行细节关闭执行历史\n确认删除查看详情"
+    },
+    {
+      "observationId": "36a6579b-28d9-48ba-a928-184d7f40910e",
+      "imageCount": 1,
+      "text": "流程列表\n查询\n\n历史 确认删除查看详情"
+    }
+  ],
+  "summary": {
+    "id": "1f13db8d-cf45-4c4c-9502-d010b019e232",
+    "target": {
+      "key": "history-details",
+      "goal": "执行历史与执行细节后返回列表"
+    },
+    "states": [
+      {
+        "id": "4b62e2ea-c6a6-463a-9bce-ce7791701684",
+        "label": "流程列表 · 查询 · 历史 确认删除查看详情",
+        "url": "http://127.0.0.1:63968/list",
+        "at": "2026-12-23T06:47:22.980Z",
+        "signature": "8f5cf2cf896fa42e2f88f411"
+      },
+      {
+        "id": "54477549-6a6a-496e-b105-dcbedaacea3c",
+        "label": "历史 · 执行历史 · 记录001 · 查看执行细节关闭执行历史 · 确认删除查看详情",
+        "url": "http://127.0.0.1:63968/list",
+        "at": "2026-12-23T06:47:24.893Z",
+        "signature": "91c47285959da019c7fd774d"
+      },
+      {
+        "id": "cf137ad7-a9b4-4d98-9627-e11985ed2c6a",
+        "label": "查看执行细节关闭执行历史 · 执行详情 · 记录001：失败原因：示例节点超时 · 关闭执行细节 · 确认删除查看详情",
+        "url": "http://127.0.0.1:63968/list",
+        "at": "2026-12-23T06:47:25.532Z",
+        "signature": "c32a53c9f2c346c38ab10fa6"
+      },
+      {
+        "id": "b0aa8f99-7efd-4822-815c-e1e1e3bc8e60",
+        "label": "历史 · 执行历史 · 记录001 · 查看执行细节关闭执行历史 · 确认删除查看详情",
+        "url": "http://127.0.0.1:63968/list",
+        "at": "2026-12-23T06:47:26.157Z",
+        "signature": "91c47285959da019c7fd774d"
+      },
+      {
+        "id": "36a6579b-28d9-48ba-a928-184d7f40910e",
+        "label": "流程列表 · 查询 · 历史 确认删除查看详情",
+        "url": "http://127.0.0.1:63968/list",
+        "at": "2026-12-23T06:47:26.748Z",
+        "signature": "8f5cf2cf896fa42e2f88f411"
+      }
+    ],
+    "transitions": [
+      {
+        "from": "4b62e2ea-c6a6-463a-9bce-ce7791701684",
+        "to": "54477549-6a6a-496e-b105-dcbedaacea3c",
+        "action": {
+          "action": "click",
+          "id": 2
+        },
+        "result": "changed",
+        "at": "2026-12-23T06:47:24.893Z"
+      },
+      {
+        "from": "54477549-6a6a-496e-b105-dcbedaacea3c",
+        "to": "cf137ad7-a9b4-4d98-9627-e11985ed2c6a",
+        "action": {
+          "action": "click",
+          "id": 3
+        },
+        "result": "changed",
+        "at": "2026-12-23T06:47:25.532Z"
+      },
+      {
+        "from": "cf137ad7-a9b4-4d98-9627-e11985ed2c6a",
+        "to": "b0aa8f99-7efd-4822-815c-e1e1e3bc8e60",
+        "action": {
+          "action": "click",
+          "id": 5
+        },
+        "result": "changed",
+        "at": "2026-12-23T06:47:26.157Z"
+      },
+      {
+        "from": "b0aa8f99-7efd-4822-815c-e1e1e3bc8e60",
+        "to": "36a6579b-28d9-48ba-a928-184d7f40910e",
+        "action": {
+          "action": "click",
+          "id": 4
+        },
+        "result": "changed",
+        "at": "2026-12-23T06:47:26.748Z"
+      }
+    ],
+    "completed": true
+  },
+  "queries": 1,
+  "writes": 0
+}

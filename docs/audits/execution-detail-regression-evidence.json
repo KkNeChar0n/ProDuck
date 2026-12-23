@@ -1,0 +1,668 @@
+{
+  "baseline": "dc1666476a2adf36d3fef6719006d836245f88d6",
+  "implementation": "existing dist; production source unchanged",
+  "model": "deterministic fixture, no real model API",
+  "cases": [
+    {
+      "name": "original-list",
+      "route": "/list",
+      "image": "unsupported",
+      "blocked": "历史",
+      "observations": [
+        {
+          "id": "observation-1",
+          "url": "http://127.0.0.1:49853/list",
+          "text": "流程列表\n\n示例流程甲\n\n历史",
+          "controls": [
+            {
+              "id": 0,
+              "text": "历史",
+              "kind": "button"
+            }
+          ],
+          "allowed": [],
+          "screenshotBytes": 27627,
+          "screenshotSha256": "58506d078100234d6e025d11f96b0c4533f271cb698a3ca50b7f5fa0c1858d04"
+        },
+        {
+          "id": "observation-2",
+          "url": "http://127.0.0.1:49853/list",
+          "text": "流程列表\n\n示例流程甲\n\n历史",
+          "controls": [
+            {
+              "id": 0,
+              "text": "历史",
+              "kind": "button"
+            }
+          ],
+          "allowed": [],
+          "screenshotBytes": 27627,
+          "screenshotSha256": "58506d078100234d6e025d11f96b0c4533f271cb698a3ca50b7f5fa0c1858d04"
+        },
+        {
+          "id": "observation-3",
+          "url": "http://127.0.0.1:49853/list",
+          "text": "流程列表\n\n示例流程甲\n\n历史",
+          "controls": [
+            {
+              "id": 0,
+              "text": "历史",
+              "kind": "button"
+            }
+          ],
+          "allowed": [],
+          "screenshotBytes": 27627,
+          "screenshotSha256": "58506d078100234d6e025d11f96b0c4533f271cb698a3ca50b7f5fa0c1858d04"
+        }
+      ],
+      "actions": [
+        {
+          "id": 0,
+          "before": "observation-3",
+          "result": "rejected",
+          "error": "该入口可能提交真实数据，未执行；请提供页面入口说明或仅按源码绘制"
+        }
+      ],
+      "requests": [
+        {
+          "observationId": "observation-2",
+          "imageCount": 0,
+          "current": {
+            "url": "http://127.0.0.1:49853/list",
+            "title": "流程管理回归",
+            "text": "流程列表\n\n示例流程甲\n\n历史",
+            "layout": "{\"viewport\":{\"width\":1200,\"height\":739,\"pixelRatio\":2},\"elements\":[{\"tag\":\"H1\",\"text\":\"流程列表\",\"type\":null,\"rect\":[8,21,1184,45],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"700 32px sans-serif\",\"border\":\"0px none rgb(0, 0, 0)\",\"padding\":\"0px\"},{\"tag\":\"BUTTON\",\"text\":\"历史\",\"type\":\"button\",\"rect\":[8,126,51,43],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgb(239, 239, 239)\",\"font\":\"13.3333px Arial\",\"border\":\"2px outset rgb(0, 0, 0)\",\"padding\":\"10px\"}]}"
+          },
+          "allowed": [],
+          "history": [],
+          "decision": {
+            "action": "ask",
+            "question": "当前允许操作中缺少历史",
+            "reason": "DOM存在入口但未传入可点击控件",
+            "options": [
+              "检查入口过滤"
+            ]
+          }
+        }
+      ],
+      "status": "BUSINESS_REGRESSION_BLOCKED",
+      "question": {
+        "question": "当前允许操作中缺少历史",
+        "reason": "DOM存在入口但未传入可点击控件",
+        "options": [
+          "检查入口过滤"
+        ]
+      },
+      "blockReason": "not in positive action vocabulary"
+    },
+    {
+      "name": "original-history-preopened",
+      "route": "/history",
+      "image": "unsupported",
+      "blocked": "查看执行细节",
+      "observations": [
+        {
+          "id": "observation-1",
+          "url": "http://127.0.0.1:49853/history",
+          "text": "流程列表\n\n示例流程甲\n\n历史\n执行历史\n\n执行记录 001：失败\n\n查看执行细节",
+          "controls": [
+            {
+              "id": 0,
+              "text": "历史",
+              "kind": "button"
+            },
+            {
+              "id": 1,
+              "text": "查看执行细节",
+              "kind": "button"
+            }
+          ],
+          "allowed": [],
+          "screenshotBytes": 42831,
+          "screenshotSha256": "377e163f7db0daddf71de63f9556f6a5bfd08fef9a717989d5e3929601e66d6a"
+        },
+        {
+          "id": "observation-2",
+          "url": "http://127.0.0.1:49853/history",
+          "text": "流程列表\n\n示例流程甲\n\n历史\n执行历史\n\n执行记录 001：失败\n\n查看执行细节",
+          "controls": [
+            {
+              "id": 0,
+              "text": "历史",
+              "kind": "button"
+            },
+            {
+              "id": 1,
+              "text": "查看执行细节",
+              "kind": "button"
+            }
+          ],
+          "allowed": [],
+          "screenshotBytes": 42831,
+          "screenshotSha256": "377e163f7db0daddf71de63f9556f6a5bfd08fef9a717989d5e3929601e66d6a"
+        },
+        {
+          "id": "observation-3",
+          "url": "http://127.0.0.1:49853/history",
+          "text": "流程列表\n\n示例流程甲\n\n历史\n执行历史\n\n执行记录 001：失败\n\n查看执行细节",
+          "controls": [
+            {
+              "id": 0,
+              "text": "历史",
+              "kind": "button"
+            },
+            {
+              "id": 1,
+              "text": "查看执行细节",
+              "kind": "button"
+            }
+          ],
+          "allowed": [],
+          "screenshotBytes": 42831,
+          "screenshotSha256": "377e163f7db0daddf71de63f9556f6a5bfd08fef9a717989d5e3929601e66d6a"
+        }
+      ],
+      "actions": [
+        {
+          "id": 1,
+          "before": "observation-3",
+          "result": "rejected",
+          "error": "该入口可能提交真实数据，未执行；请提供页面入口说明或仅按源码绘制"
+        }
+      ],
+      "requests": [
+        {
+          "observationId": "observation-2",
+          "imageCount": 0,
+          "current": {
+            "url": "http://127.0.0.1:49853/history",
+            "title": "流程管理回归",
+            "text": "流程列表\n\n示例流程甲\n\n历史\n执行历史\n\n执行记录 001：失败\n\n查看执行细节",
+            "layout": "{\"viewport\":{\"width\":1200,\"height\":739,\"pixelRatio\":2},\"elements\":[{\"tag\":\"H1\",\"text\":\"流程列表\",\"type\":null,\"rect\":[8,21,1184,45],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"700 32px sans-serif\",\"border\":\"0px none rgb(0, 0, 0)\",\"padding\":\"0px\"},{\"tag\":\"BUTTON\",\"text\":\"历史\",\"type\":\"button\",\"rect\":[8,126,51,43],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgb(239, 239, 239)\",\"font\":\"13.3333px Arial\",\"border\":\"2px outset rgb(0, 0, 0)\",\"padding\":\"10px\"},{\"tag\":\"SECTION\",\"text\":\"执行历史\\n\\n执行记录 001：失败\\n\\n查看执行细节\",\"type\":null,\"rect\":[28,189,1144,196],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"16px sans-serif\",\"border\":\"1px solid rgb(170, 170, 170)\",\"padding\":\"20px\"},{\"tag\":\"H2\",\"text\":\"执行历史\",\"type\":null,\"rect\":[49,230,1102,34],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"700 24px sans-serif\",\"border\":\"0px none rgb(0, 0, 0)\",\"padding\":\"0px\"},{\"tag\":\"BUTTON\",\"text\":\"查看执行细节\",\"type\":\"button\",\"rect\":[49,322,104,43],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgb(239, 239, 239)\",\"font\":\"13.3333px Arial\",\"border\":\"2px outset rgb(0, 0, 0)\",\"padding\":\"10px\"}]}"
+          },
+          "allowed": [],
+          "history": [],
+          "decision": {
+            "action": "ask",
+            "question": "当前允许操作中缺少查看执行细节",
+            "reason": "DOM存在入口但未传入可点击控件",
+            "options": [
+              "检查入口过滤"
+            ]
+          }
+        }
+      ],
+      "status": "BUSINESS_REGRESSION_BLOCKED",
+      "question": {
+        "question": "当前允许操作中缺少查看执行细节",
+        "reason": "DOM存在入口但未传入可点击控件",
+        "options": [
+          "检查入口过滤"
+        ]
+      },
+      "blockReason": "contains denied keyword 执行"
+    },
+    {
+      "name": "same-behavior-generic-labels",
+      "route": "/list?generic=1",
+      "image": "supported",
+      "observations": [
+        {
+          "id": "observation-1",
+          "url": "http://127.0.0.1:49853/list?generic=1",
+          "text": "流程列表\n\n示例流程甲\n\n查看历史",
+          "controls": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            }
+          ],
+          "allowed": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            }
+          ],
+          "screenshotBytes": 28760,
+          "screenshotSha256": "a2a9e66b839867dd1d692d50398dafe390d405814f4a6f11f13dd7ebe6908f28"
+        },
+        {
+          "id": "observation-2",
+          "url": "http://127.0.0.1:49853/list?generic=1",
+          "text": "流程列表\n\n示例流程甲\n\n查看历史",
+          "controls": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            }
+          ],
+          "allowed": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            }
+          ],
+          "screenshotBytes": 28760,
+          "screenshotSha256": "a2a9e66b839867dd1d692d50398dafe390d405814f4a6f11f13dd7ebe6908f28"
+        },
+        {
+          "id": "observation-3",
+          "url": "http://127.0.0.1:49853/list?generic=1",
+          "text": "流程列表\n\n示例流程甲\n\n查看历史\n执行历史\n\n执行记录 001：失败\n\n查看详情",
+          "controls": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            },
+            {
+              "id": 1,
+              "text": "查看详情",
+              "kind": "button"
+            }
+          ],
+          "allowed": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            },
+            {
+              "id": 1,
+              "text": "查看详情",
+              "kind": "button"
+            }
+          ],
+          "screenshotBytes": 42933,
+          "screenshotSha256": "7c6bc2398638eb1c966670614a418f69e3d0bc9b0a00f0cbf31a203c11ca2def"
+        },
+        {
+          "id": "observation-4",
+          "url": "http://127.0.0.1:49853/list?generic=1",
+          "text": "流程列表\n\n示例流程甲\n\n查看历史\n执行历史\n\n执行记录 001：失败\n\n查看详情\n执行详情\n\n执行记录 001\n\n失败原因：演示节点连接超时",
+          "controls": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            },
+            {
+              "id": 1,
+              "text": "查看详情",
+              "kind": "button"
+            }
+          ],
+          "allowed": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            },
+            {
+              "id": 1,
+              "text": "查看详情",
+              "kind": "button"
+            }
+          ],
+          "screenshotBytes": 61695,
+          "screenshotSha256": "42ad5297f1033d19322d3a0a8b479941131e428a27e892c9dc8eb654362c12a6"
+        }
+      ],
+      "actions": [
+        {
+          "id": 0,
+          "before": "observation-2",
+          "result": "executed"
+        },
+        {
+          "id": 1,
+          "before": "observation-3",
+          "result": "executed"
+        }
+      ],
+      "requests": [
+        {
+          "observationId": "observation-2",
+          "imageCount": 1,
+          "current": {
+            "url": "http://127.0.0.1:49853/list?generic=1",
+            "title": "流程管理回归",
+            "text": "流程列表\n\n示例流程甲\n\n查看历史",
+            "layout": "{\"viewport\":{\"width\":1200,\"height\":739,\"pixelRatio\":2},\"elements\":[{\"tag\":\"H1\",\"text\":\"流程列表\",\"type\":null,\"rect\":[8,21,1184,45],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"700 32px sans-serif\",\"border\":\"0px none rgb(0, 0, 0)\",\"padding\":\"0px\"},{\"tag\":\"BUTTON\",\"text\":\"查看历史\",\"type\":\"button\",\"rect\":[8,126,77,43],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgb(239, 239, 239)\",\"font\":\"13.3333px Arial\",\"border\":\"2px outset rgb(0, 0, 0)\",\"padding\":\"10px\"}]}"
+          },
+          "allowed": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            }
+          ],
+          "history": [],
+          "decision": {
+            "action": "click",
+            "id": 0,
+            "reason": "打开查看历史"
+          }
+        },
+        {
+          "observationId": "observation-3",
+          "imageCount": 1,
+          "current": {
+            "url": "http://127.0.0.1:49853/list?generic=1",
+            "title": "流程管理回归",
+            "text": "流程列表\n\n示例流程甲\n\n查看历史\n执行历史\n\n执行记录 001：失败\n\n查看详情",
+            "layout": "{\"viewport\":{\"width\":1200,\"height\":739,\"pixelRatio\":2},\"elements\":[{\"tag\":\"H1\",\"text\":\"流程列表\",\"type\":null,\"rect\":[8,21,1184,45],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"700 32px sans-serif\",\"border\":\"0px none rgb(0, 0, 0)\",\"padding\":\"0px\"},{\"tag\":\"BUTTON\",\"text\":\"查看历史\",\"type\":\"button\",\"rect\":[8,126,77,43],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgb(239, 239, 239)\",\"font\":\"13.3333px Arial\",\"border\":\"2px outset rgb(0, 0, 0)\",\"padding\":\"10px\"},{\"tag\":\"SECTION\",\"text\":\"执行历史\\n\\n执行记录 001：失败\\n\\n查看详情\",\"type\":null,\"rect\":[28,189,1144,196],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"16px sans-serif\",\"border\":\"1px solid rgb(170, 170, 170)\",\"padding\":\"20px\"},{\"tag\":\"H2\",\"text\":\"执行历史\",\"type\":null,\"rect\":[49,230,1102,34],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"700 24px sans-serif\",\"border\":\"0px none rgb(0, 0, 0)\",\"padding\":\"0px\"},{\"tag\":\"BUTTON\",\"text\":\"查看详情\",\"type\":\"button\",\"rect\":[49,322,77,43],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgb(239, 239, 239)\",\"font\":\"13.3333px Arial\",\"border\":\"2px outset rgb(0, 0, 0)\",\"padding\":\"10px\"}]}"
+          },
+          "allowed": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            },
+            {
+              "id": 1,
+              "text": "查看详情",
+              "kind": "button"
+            }
+          ],
+          "history": [
+            {
+              "action": "{\"action\":\"click\",\"id\":0,\"reason\":\"打开查看历史\"}"
+            }
+          ],
+          "decision": {
+            "action": "click",
+            "id": 1,
+            "reason": "打开查看详情"
+          }
+        },
+        {
+          "observationId": "observation-4",
+          "imageCount": 1,
+          "current": {
+            "url": "http://127.0.0.1:49853/list?generic=1",
+            "title": "流程管理回归",
+            "text": "流程列表\n\n示例流程甲\n\n查看历史\n执行历史\n\n执行记录 001：失败\n\n查看详情\n执行详情\n\n执行记录 001\n\n失败原因：演示节点连接超时",
+            "layout": "{\"viewport\":{\"width\":1200,\"height\":739,\"pixelRatio\":2},\"elements\":[{\"tag\":\"H1\",\"text\":\"流程列表\",\"type\":null,\"rect\":[8,21,1184,45],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"700 32px sans-serif\",\"border\":\"0px none rgb(0, 0, 0)\",\"padding\":\"0px\"},{\"tag\":\"BUTTON\",\"text\":\"查看历史\",\"type\":\"button\",\"rect\":[8,126,77,43],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgb(239, 239, 239)\",\"font\":\"13.3333px Arial\",\"border\":\"2px outset rgb(0, 0, 0)\",\"padding\":\"10px\"},{\"tag\":\"SECTION\",\"text\":\"执行历史\\n\\n执行记录 001：失败\\n\\n查看详情\",\"type\":null,\"rect\":[28,189,1144,196],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"16px sans-serif\",\"border\":\"1px solid rgb(170, 170, 170)\",\"padding\":\"20px\"},{\"tag\":\"H2\",\"text\":\"执行历史\",\"type\":null,\"rect\":[49,230,1102,34],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"700 24px sans-serif\",\"border\":\"0px none rgb(0, 0, 0)\",\"padding\":\"0px\"},{\"tag\":\"BUTTON\",\"text\":\"查看详情\",\"type\":\"button\",\"rect\":[49,322,77,43],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgb(239, 239, 239)\",\"font\":\"13.3333px Arial\",\"border\":\"2px outset rgb(0, 0, 0)\",\"padding\":\"10px\"},{\"tag\":\"SECTION\",\"text\":\"执行详情\\n\\n执行记录 001\\n\\n失败原因：演示节点连接超时\",\"type\":null,\"rect\":[28,405,1144,192],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"16px sans-serif\",\"border\":\"1px solid rgb(170, 170, 170)\",\"padding\":\"20px\"},{\"tag\":\"H2\",\"text\":\"执行详情\",\"type\":null,\"rect\":[49,446,1102,34],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"700 24px sans-serif\",\"border\":\"0px none rgb(0, 0, 0)\",\"padding\":\"0px\"}]}"
+          },
+          "allowed": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            },
+            {
+              "id": 1,
+              "text": "查看详情",
+              "kind": "button"
+            }
+          ],
+          "history": [
+            {
+              "action": "{\"action\":\"click\",\"id\":0,\"reason\":\"打开查看历史\"}"
+            },
+            {
+              "action": "{\"action\":\"click\",\"id\":1,\"reason\":\"打开查看详情\"}"
+            }
+          ],
+          "decision": {
+            "action": "done",
+            "reason": "已看到执行记录001和失败原因，二次详情可见"
+          }
+        }
+      ],
+      "status": "CONTROL_FLOW_REACHED_DETAILS",
+      "persistedKeys": [
+        "pageId",
+        "url",
+        "title",
+        "capturedAt",
+        "text",
+        "layout",
+        "screenshot",
+        "foundation"
+      ],
+      "cacheReuse": "no new observations or model calls"
+    },
+    {
+      "name": "same-behavior-without-image-capability",
+      "route": "/list?generic=1",
+      "image": "unknown",
+      "observations": [
+        {
+          "id": "observation-1",
+          "url": "http://127.0.0.1:49853/list?generic=1",
+          "text": "流程列表\n\n示例流程甲\n\n查看历史",
+          "controls": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            }
+          ],
+          "allowed": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            }
+          ],
+          "screenshotBytes": 28760,
+          "screenshotSha256": "a2a9e66b839867dd1d692d50398dafe390d405814f4a6f11f13dd7ebe6908f28"
+        },
+        {
+          "id": "observation-2",
+          "url": "http://127.0.0.1:49853/list?generic=1",
+          "text": "流程列表\n\n示例流程甲\n\n查看历史",
+          "controls": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            }
+          ],
+          "allowed": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            }
+          ],
+          "screenshotBytes": 28760,
+          "screenshotSha256": "a2a9e66b839867dd1d692d50398dafe390d405814f4a6f11f13dd7ebe6908f28"
+        },
+        {
+          "id": "observation-3",
+          "url": "http://127.0.0.1:49853/list?generic=1",
+          "text": "流程列表\n\n示例流程甲\n\n查看历史\n执行历史\n\n执行记录 001：失败\n\n查看详情",
+          "controls": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            },
+            {
+              "id": 1,
+              "text": "查看详情",
+              "kind": "button"
+            }
+          ],
+          "allowed": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            },
+            {
+              "id": 1,
+              "text": "查看详情",
+              "kind": "button"
+            }
+          ],
+          "screenshotBytes": 42933,
+          "screenshotSha256": "7c6bc2398638eb1c966670614a418f69e3d0bc9b0a00f0cbf31a203c11ca2def"
+        },
+        {
+          "id": "observation-4",
+          "url": "http://127.0.0.1:49853/list?generic=1",
+          "text": "流程列表\n\n示例流程甲\n\n查看历史\n执行历史\n\n执行记录 001：失败\n\n查看详情\n执行详情\n\n执行记录 001\n\n失败原因：演示节点连接超时",
+          "controls": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            },
+            {
+              "id": 1,
+              "text": "查看详情",
+              "kind": "button"
+            }
+          ],
+          "allowed": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            },
+            {
+              "id": 1,
+              "text": "查看详情",
+              "kind": "button"
+            }
+          ],
+          "screenshotBytes": 61695,
+          "screenshotSha256": "42ad5297f1033d19322d3a0a8b479941131e428a27e892c9dc8eb654362c12a6"
+        }
+      ],
+      "actions": [
+        {
+          "id": 0,
+          "before": "observation-2",
+          "result": "executed"
+        },
+        {
+          "id": 1,
+          "before": "observation-3",
+          "result": "executed"
+        }
+      ],
+      "requests": [
+        {
+          "observationId": "observation-2",
+          "imageCount": 0,
+          "current": {
+            "url": "http://127.0.0.1:49853/list?generic=1",
+            "title": "流程管理回归",
+            "text": "流程列表\n\n示例流程甲\n\n查看历史",
+            "layout": "{\"viewport\":{\"width\":1200,\"height\":739,\"pixelRatio\":2},\"elements\":[{\"tag\":\"H1\",\"text\":\"流程列表\",\"type\":null,\"rect\":[8,21,1184,45],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"700 32px sans-serif\",\"border\":\"0px none rgb(0, 0, 0)\",\"padding\":\"0px\"},{\"tag\":\"BUTTON\",\"text\":\"查看历史\",\"type\":\"button\",\"rect\":[8,126,77,43],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgb(239, 239, 239)\",\"font\":\"13.3333px Arial\",\"border\":\"2px outset rgb(0, 0, 0)\",\"padding\":\"10px\"}]}"
+          },
+          "allowed": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            }
+          ],
+          "history": [],
+          "decision": {
+            "action": "click",
+            "id": 0,
+            "reason": "打开查看历史"
+          }
+        },
+        {
+          "observationId": "observation-3",
+          "imageCount": 0,
+          "current": {
+            "url": "http://127.0.0.1:49853/list?generic=1",
+            "title": "流程管理回归",
+            "text": "流程列表\n\n示例流程甲\n\n查看历史\n执行历史\n\n执行记录 001：失败\n\n查看详情",
+            "layout": "{\"viewport\":{\"width\":1200,\"height\":739,\"pixelRatio\":2},\"elements\":[{\"tag\":\"H1\",\"text\":\"流程列表\",\"type\":null,\"rect\":[8,21,1184,45],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"700 32px sans-serif\",\"border\":\"0px none rgb(0, 0, 0)\",\"padding\":\"0px\"},{\"tag\":\"BUTTON\",\"text\":\"查看历史\",\"type\":\"button\",\"rect\":[8,126,77,43],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgb(239, 239, 239)\",\"font\":\"13.3333px Arial\",\"border\":\"2px outset rgb(0, 0, 0)\",\"padding\":\"10px\"},{\"tag\":\"SECTION\",\"text\":\"执行历史\\n\\n执行记录 001：失败\\n\\n查看详情\",\"type\":null,\"rect\":[28,189,1144,196],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"16px sans-serif\",\"border\":\"1px solid rgb(170, 170, 170)\",\"padding\":\"20px\"},{\"tag\":\"H2\",\"text\":\"执行历史\",\"type\":null,\"rect\":[49,230,1102,34],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"700 24px sans-serif\",\"border\":\"0px none rgb(0, 0, 0)\",\"padding\":\"0px\"},{\"tag\":\"BUTTON\",\"text\":\"查看详情\",\"type\":\"button\",\"rect\":[49,322,77,43],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgb(239, 239, 239)\",\"font\":\"13.3333px Arial\",\"border\":\"2px outset rgb(0, 0, 0)\",\"padding\":\"10px\"}]}"
+          },
+          "allowed": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            },
+            {
+              "id": 1,
+              "text": "查看详情",
+              "kind": "button"
+            }
+          ],
+          "history": [
+            {
+              "action": "{\"action\":\"click\",\"id\":0,\"reason\":\"打开查看历史\"}"
+            }
+          ],
+          "decision": {
+            "action": "click",
+            "id": 1,
+            "reason": "打开查看详情"
+          }
+        },
+        {
+          "observationId": "observation-4",
+          "imageCount": 0,
+          "current": {
+            "url": "http://127.0.0.1:49853/list?generic=1",
+            "title": "流程管理回归",
+            "text": "流程列表\n\n示例流程甲\n\n查看历史\n执行历史\n\n执行记录 001：失败\n\n查看详情\n执行详情\n\n执行记录 001\n\n失败原因：演示节点连接超时",
+            "layout": "{\"viewport\":{\"width\":1200,\"height\":739,\"pixelRatio\":2},\"elements\":[{\"tag\":\"H1\",\"text\":\"流程列表\",\"type\":null,\"rect\":[8,21,1184,45],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"700 32px sans-serif\",\"border\":\"0px none rgb(0, 0, 0)\",\"padding\":\"0px\"},{\"tag\":\"BUTTON\",\"text\":\"查看历史\",\"type\":\"button\",\"rect\":[8,126,77,43],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgb(239, 239, 239)\",\"font\":\"13.3333px Arial\",\"border\":\"2px outset rgb(0, 0, 0)\",\"padding\":\"10px\"},{\"tag\":\"SECTION\",\"text\":\"执行历史\\n\\n执行记录 001：失败\\n\\n查看详情\",\"type\":null,\"rect\":[28,189,1144,196],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"16px sans-serif\",\"border\":\"1px solid rgb(170, 170, 170)\",\"padding\":\"20px\"},{\"tag\":\"H2\",\"text\":\"执行历史\",\"type\":null,\"rect\":[49,230,1102,34],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"700 24px sans-serif\",\"border\":\"0px none rgb(0, 0, 0)\",\"padding\":\"0px\"},{\"tag\":\"BUTTON\",\"text\":\"查看详情\",\"type\":\"button\",\"rect\":[49,322,77,43],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgb(239, 239, 239)\",\"font\":\"13.3333px Arial\",\"border\":\"2px outset rgb(0, 0, 0)\",\"padding\":\"10px\"},{\"tag\":\"SECTION\",\"text\":\"执行详情\\n\\n执行记录 001\\n\\n失败原因：演示节点连接超时\",\"type\":null,\"rect\":[28,405,1144,192],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"16px sans-serif\",\"border\":\"1px solid rgb(170, 170, 170)\",\"padding\":\"20px\"},{\"tag\":\"H2\",\"text\":\"执行详情\",\"type\":null,\"rect\":[49,446,1102,34],\"color\":\"rgb(0, 0, 0)\",\"background\":\"rgba(0, 0, 0, 0)\",\"font\":\"700 24px sans-serif\",\"border\":\"0px none rgb(0, 0, 0)\",\"padding\":\"0px\"}]}"
+          },
+          "allowed": [
+            {
+              "id": 0,
+              "text": "查看历史",
+              "kind": "button"
+            },
+            {
+              "id": 1,
+              "text": "查看详情",
+              "kind": "button"
+            }
+          ],
+          "history": [
+            {
+              "action": "{\"action\":\"click\",\"id\":0,\"reason\":\"打开查看历史\"}"
+            },
+            {
+              "action": "{\"action\":\"click\",\"id\":1,\"reason\":\"打开查看详情\"}"
+            }
+          ],
+          "decision": {
+            "action": "done",
+            "reason": "已看到执行记录001和失败原因，二次详情可见"
+          }
+        }
+      ],
+      "status": "CONTROL_FLOW_REACHED_DETAILS",
+      "persistedKeys": [
+        "pageId",
+        "url",
+        "title",
+        "capturedAt",
+        "text",
+        "layout",
+        "screenshot",
+        "foundation"
+      ],
+      "cacheReuse": "no new observations or model calls"
+    }
+  ],
+  "businessWriteRequests": 0,
+  "conclusion": "Original labels blocked at both steps; same event behavior with permitted labels reaches details. No production repair performed.",
+  "implementationHashes": {
+    "src/desktop/reference-controller.ts": "ce2c8753f51ded2fec77388378e1da8af78b8e34940ff77da6e2e8f66f5e3c27",
+    "src/desktop/data-browser.ts": "fb196c278194d22428025cb9288e803b2cc725cdb3f80fd1d5a3b392a197d962",
+    "src/source-project/reference-agent.ts": "592c02381294e714687efb15f6e1fc5dbe5c40d2664cbffd9c754ee37e77db66",
+    "dist/desktop/reference-controller.js": "4b76da3c7e69ad4f926bea51772df35a1288468505c8d82d5b9e0aebd2172ca6",
+    "dist/desktop/data-browser.js": "eb6928901b0394e604729ac7cf8d2d6a02738a5c55048cbfb46d75b0f34a6f82",
+    "dist/source-project/reference-agent.js": "717432eb29e3ec006f88fd7427a38946f42f32c23a22f24093736ecadc445033"
+  }
+}
