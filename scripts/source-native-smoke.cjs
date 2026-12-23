@@ -214,6 +214,9 @@ app.on("window-all-closed", () => {});
       });
     }
     assert(prompt.startsWith("PRODUCK_SOURCE_EDIT_PATCH"));
+    assert(prompt.includes("记录管理，前端临时新增编辑删除与搜索"));
+    if (editPrompts.length === 2)
+      return '我没有看到你提到的本地原型链接。{"patches":[]}';
     return JSON.stringify({
       patches: [{ before: "<h1>记录管理</h1>", after: "<h1>记录维护</h1>" }],
     });
@@ -232,7 +235,7 @@ app.on("window-all-closed", () => {});
   assert.equal(await js("document.querySelector('#name').value"), "甲");
   assert.equal(readFileSync(join(input, page.file), "utf8"), original);
   assert.equal(versions.read(id, vid), html);
-  assert.equal(editPrompts.length, 2);
+  assert.equal(editPrompts.length, 3);
   console.log(
     "PASS source-native correction: bounded retrieval, exact local patch, compiled candidate edits correctly, prior candidate/source preserved",
   );

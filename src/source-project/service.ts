@@ -2301,16 +2301,14 @@ export class SourceProjectService {
           );
           const updated = await editSourceChunks(
             files,
-            `用户修改要求：${prompt}\n元素与要求绑定：${JSON.stringify(bound)}`,
+            `当前页已有理解与浏览器依据：${this.independentContext(id, state, revision.pageId).split("\n源码展示参考")[0].slice(0, 6000)}\n用户修改要求：${prompt}\n元素与要求绑定：${JSON.stringify(bound)}`,
             async (input, execution) =>
-              this.json(
-                await this.ask(
-                  id,
-                  state,
-                  input,
-                  signal,
-                  execution ? "repair" : "product",
-                ),
+              this.ask(
+                id,
+                state,
+                input,
+                signal,
+                execution ? "repair" : "product",
               ),
           );
           const overrides = { ...revision.overrides };

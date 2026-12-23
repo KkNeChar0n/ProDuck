@@ -65,3 +65,72 @@ test("source edit rejects IDs outside retrieved index and leaves original unchan
   );
   assert.equal(files["Page.vue"], "<template>Original</template>");
 });
+
+test("source edit retries conversational replies instead of parsing them as patches", async () => {
+  const files = { "Page.vue": "<button>详情</button>" };
+  let replies = 0;
+  const updated = await editSourceChunks(
+    files,
+    "修复详情",
+    async (_prompt, execution) => {
+      if (!execution) return JSON.stringify({ chunks: [0] });
+      if (++replies === 1)
+        return '我没有看到你提到的本地原型链接。{"patches":[]}';
+      return JSON.stringify({
+        patches: [{ before: "详情", after: "查看详情" }],
+      });
+    },
+  );
+  assert.equal(replies, 2);
+  assert.equal(updated["Page.vue"], "<button>查看详情</button>");
+  assert.equal(files["Page.vue"], "<button>详情</button>");
+});
+
+test("source edit retrieves related dialog code before patching a style chunk", async () => {
+  const files = {
+    "style.css": ".dialog{display:none}",
+    "Dialog.vue": '<dialog class="dialog">执行细节</dialog>',
+  };
+  let requests = 0;
+  const updated = await editSourceChunks(
+    files,
+    "显示执行细节",
+    async (prompt, execution) => {
+      if (!execution) return { chunks: [0, 1] };
+      if (prompt.includes("当前文件：Dialog.vue")) return { patches: [] };
+      if (++requests === 1) return { readChunks: [1] };
+      assert(prompt.includes(files["Dialog.vue"]));
+      return { patches: [{ before: "display:none", after: "display:block" }] };
+    },
+  );
+  assert.equal(requests, 2);
+  assert.equal(updated["style.css"], ".dialog{display:block}");
+  assert.equal(updated["Dialog.vue"], files["Dialog.vue"]);
+});
+
+test("source edit bounds format retries and rejects no-op completion", async () => {
+  const files = { "Page.vue": "original" };
+  let count = 0;
+  await assert.rejects(
+    editSourceChunks(files, "修改", async () => {
+      count++;
+      return '我没有看到本地原型。{"patches":[]}';
+    }),
+    /模型连续未返回可执行/,
+  );
+  assert.equal(count, 3);
+  await assert.rejects(
+    editSourceChunks(files, "修改", async (_p, execution) =>
+      execution ? { patches: [] } : { chunks: [0] },
+    ),
+    /没有完成实际修改/,
+  );
+  const failure = new Error("连接中断");
+  await assert.rejects(
+    editSourceChunks(files, "修改", async () => {
+      throw failure;
+    }),
+    (e) => e === failure,
+  );
+  assert.equal(files["Page.vue"], "original");
+});
